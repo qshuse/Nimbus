@@ -155,7 +155,4 @@ cd ~/NimbusRAG && docker compose up -d --build worker
 
 ## 8. Quy ước nhánh và commit
 
-- `develop` là nhánh nền để tích hợp thay đổi.
-- Tạo nhánh cho tính năng theo dạng `feature/<ten-ngan>`, ví dụ `feature/rag-delete`.
-- Commit ghi tiền tố theo loại thay đổi, ví dụ `feat: ...` cho tính năng, `fix: ...` cho sửa lỗi, `modify: ...` cho chỉnh sửa khác.
-- Tiêu đề commit ngắn gọn; chỉ thêm phần mô tả khi cần giải thích thêm.
+Xem [`CONTRIBUTING.md`](CONTRIBUTING.md) để biết quy ước tạo nhánh và đặt tiêu đề commit.
