@@ -76,6 +76,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:?Set ASPNETCORE_ENVIRONMENT in the env file}
       JwtSettings__SecretKey: ${JWT_SECRET:?Set JWT_SECRET in the env file}
+      RedisSettings__ConnectionString: ${REDIS_CONNECTION_STRING:-redis:6379,abortConnect=false}
       SqlSettings__ConnectionString: "${SQL_CONNECTION_STRING:?Set SQL_CONNECTION_STRING in the env file}"
       SqlSettings__AutoMigrate: ${SQL_AUTO_MIGRATE:-true}
       MinioSettings__Endpoint: ${MINIO_INTERNAL_ENDPOINT:-http://minio:9000}

@@ -8,7 +8,16 @@ Các service dùng chung Docker network **`nimbus_default`**:
 - `NimbusRAG` và `nimbus-web` khai báo network này là external.
 - Khởi động hạ tầng trước bằng lệnh riêng bên dưới; lệnh đó tạo network.
 
-Trong network, các URL nội bộ là `postgres:5432`, `minio:9000`, `rabbitmq:5672`, `api:8080` và `lightrag:9621`.
+Trong network, các URL nội bộ là `postgres:5432`, `minio:9000`, `rabbitmq:5672`, `redis:6379`, `api:8080` và `lightrag:9621`.
+
+Redis chạy độc lập ngoài Compose và kết nối vào network `nimbus_default`:
+
+```bash
+docker run -d --name nimbus-redis --restart unless-stopped \
+  --network nimbus_default --network-alias redis \
+  -v nimbus_redis_data:/data redis:7-alpine \
+  redis-server --appendonly yes --appendfsync everysec
+```
 
 ## Env files trên máy chủ
 
@@ -40,6 +49,7 @@ MINIO_SECRET_KEY=change-this
 RABBITMQ_USER=change-this
 RABBITMQ_PASSWORD=change-this
 RABBITMQ_VHOST=/
+REDIS_CONNECTION_STRING=redis:6379,abortConnect=false
 ```
 
 `nimbusrag.lightrag.env` dựa trên `NimbusRAG/lightrag/.env.example`; `nimbusrag.worker.env` dựa trên `NimbusRAG/worker/.env.example`. Đặt cùng `LIGHTRAG_API_KEY` ở cả hai file. Các URL từ worker dùng Docker DNS: `RABBITMQ_URL=amqp://...@rabbitmq:5672/%2F`, `MINIO_ENDPOINT=minio:9000`, `LIGHTRAG_URL=http://lightrag:9621`.

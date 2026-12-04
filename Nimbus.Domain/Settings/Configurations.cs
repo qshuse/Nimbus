@@ -19,7 +19,12 @@ public class JwtSettings
     public string SecretKey { get; set; } = string.Empty;
     public string Issuer { get; set; } = string.Empty;
     public string Audience { get; set; } = string.Empty;
-    public int ExpiryMinutes { get; set; } = 60;
+    public int ExpiryMinutes { get; set; } = 43200;
+}
+
+public class AuthSettings
+{
+    public int PermissionCacheMinutes { get; set; } = 5;
 }
 
 public class RabbitMqSettings

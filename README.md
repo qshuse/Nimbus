@@ -39,6 +39,14 @@ Cấu hình cho FE: `GET /api/files/upload-config` trả `multipartThresholdByte
 
 Download: `GET /api/files/{id}/download` (stream qua BE) hoặc `GET /api/files/{id}/download-url` (presigned URL).
 
+## Authentication và RBAC
+
+API dùng JWT 30 ngày. Password được hash bằng ASP.NET PasswordHasher; permission được cache trong Redis; logout blacklist `jti` đến khi token hết hạn. Redis chạy độc lập ngoài Compose, gắn vào network `nimbus_default`; API container kết nối qua `REDIS_CONNECTION_STRING=redis:6379,abortConnect=false`.
+
+Sau migration `AddRbacAuthentication`, tạo admin đầu tiên một lần bằng `POST /api/users/bootstrap-admin` với `username` và password dài ít nhất 12 ký tự. Endpoint bị khóa khi database đã có user. Đăng nhập tại `POST /api/auth/login`; logout phiên hiện tại tại `POST /api/auth/logout` với bearer token.
+
+Admin có role `Administrators` với quyền `*:*`. Dùng `GET/POST /api/users`, `PUT /api/users/{userId}/roles`, `GET/POST /api/roles` và `PUT /api/roles/{roleId}/permissions` để quản lý. Gắn quyền lên endpoint bằng `[RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]`. `All/All` chỉ hợp lệ theo cặp và được lưu thành `*:*`.
+
 ## Event file qua RabbitMQ
 
 Mỗi file upload thành công (cả `/upload` và multipart `complete`) phát `file.uploaded`. Khi gọi `DELETE /api/files/{id}`, API vẫn xóa metadata/MinIO như hiện tại và phát thêm `file.deleted` để worker gỡ document khỏi LightRAG:
