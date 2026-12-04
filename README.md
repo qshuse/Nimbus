@@ -11,6 +11,7 @@ Nimbus.API             Controllers, filters, global exception handler, Program.c
 ## Chạy local
 
 ```bash
+test -f .env || cp .env.example .env  # chỉ tạo file nếu chưa có; đổi placeholder
 docker compose up -d --build   # PostgreSQL :5432, MinIO :9000/:9001, RabbitMQ :5672/:15672, API :5112/swagger
 ```
 

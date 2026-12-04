@@ -10,9 +10,9 @@ services:
     container_name: nimbus-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: NimbusDb
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the env file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the env file}
+      POSTGRES_DB: ${POSTGRES_DB:-NimbusDb}
     ports:
       - "5432:5432"
     volumes:
@@ -20,7 +20,7 @@ services:
       # Chỉ chạy khi volume còn trống (lần khởi tạo đầu tiên)
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d NimbusDb"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -32,8 +32,8 @@ services:
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the env file}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the env file}
       # Cho phép browser PUT part qua presigned URL
       MINIO_API_CORS_ALLOW_ORIGIN: "*"
     ports:
@@ -48,8 +48,8 @@ services:
     restart: unless-stopped
     hostname: nimbus-rabbitmq   # giữ cố định để không mất dữ liệu khi recreate container
     environment:
-      RABBITMQ_DEFAULT_USER: admin
-      RABBITMQ_DEFAULT_PASS: admin
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in the env file}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in the env file}
     ports:
       - "5672:5672"     # AMQP
       - "15672:15672"   # Management UI
@@ -74,16 +74,18 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
-      ASPNETCORE_ENVIRONMENT: Development   # bật Swagger + auto migrate
-      SqlSettings__ConnectionString: "Host=postgres;Port=5432;Database=NimbusDb;Username=postgres;Password=postgres"
-      SqlSettings__AutoMigrate: "true"
-      MinioSettings__Endpoint: "http://minio:9000"
-      MinioSettings__PublicEndpoint: "http://localhost:9000"
-      MinioSettings__AccessKey: minioadmin
-      MinioSettings__SecretKey: minioadmin
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      JwtSettings__SecretKey: ${JWT_SECRET:?Set JWT_SECRET in the env file}
+      SqlSettings__ConnectionString: "${SQL_CONNECTION_STRING:?Set SQL_CONNECTION_STRING in the env file}"
+      SqlSettings__AutoMigrate: ${SQL_AUTO_MIGRATE:-true}
+      MinioSettings__Endpoint: ${MINIO_INTERNAL_ENDPOINT:-http://minio:9000}
+      MinioSettings__PublicEndpoint: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+      MinioSettings__AccessKey: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in the env file}
+      MinioSettings__SecretKey: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in the env file}
       RabbitMqSettings__HostName: rabbitmq
-      RabbitMqSettings__UserName: admin
-      RabbitMqSettings__Password: admin
+      RabbitMqSettings__UserName: ${RABBITMQ_USER:?Set RABBITMQ_USER in the env file}
+      RabbitMqSettings__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in the env file}
+      RabbitMqSettings__VirtualHost: ${RABBITMQ_VHOST:-/}
     ports:
       - "5112:8080"
 
