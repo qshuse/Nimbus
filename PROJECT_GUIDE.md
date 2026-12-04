@@ -60,6 +60,7 @@ Không commit hoặc dán giá trị bí mật trong file này. Khi chạy, ki�
 - `nimbus-web/.env.local`: URL backend/LightRAG và cấu hình giao diện.
 
 Nếu máy mới chưa có các file này, sao chép file `.env.example` tương ứng rồi điền giá trị tại máy local. Đừng thay file `.env` đang dùng bằng bản example.
+Compose yêu cầu các mật khẩu thay vì nhúng credential mặc định. Đồng bộ PostgreSQL password giữa `ChatBotAI/.env` và `NimbusRAG/lightrag/.env`; đồng bộ RabbitMQ và MinIO credential với `NimbusRAG/worker/.env`.
 
 Các điểm kết nối trong Docker Compose hiện tại:
 
@@ -76,6 +77,7 @@ Mở terminal tại từng thư mục. Khởi động theo đúng thứ tự đ�
 
 ```bash
 cd ~/ChatBotAI
+test -f .env || cp .env.example .env
 docker compose up -d --build
 docker compose ps
 ```
@@ -88,6 +90,8 @@ RabbitMQ management: <http://localhost:15672>
 
 ```bash
 cd ~/NimbusRAG
+test -f lightrag/.env || cp lightrag/.env.example lightrag/.env
+test -f worker/.env || cp worker/.env.example worker/.env
 docker compose up -d --build
 docker compose ps
 ```
@@ -156,3 +160,7 @@ cd ~/NimbusRAG && docker compose up -d --build worker
 ## 8. Quy ước nhánh và commit
 
 Xem [`CONTRIBUTING.md`](CONTRIBUTING.md) để biết quy ước tạo nhánh và đặt tiêu đề commit.
+
+## 9. Deploy trên server
+
+Network dùng chung là `nimbus_default`. Cách chạy riêng DB/MinIO/RabbitMQ, các file env dưới `/etc/django`, và Jenkins pipeline được mô tả trong [`DEPLOYMENT.md`](DEPLOYMENT.md).
