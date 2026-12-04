@@ -14,6 +14,15 @@ namespace Nimbus.API.Controllers;
 [Route("api/[controller]")]
 public sealed class AuthController(IAuthService authService) : ControllerBase
 {
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> Me(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId))
+            throw new AppException(ReturnCodes.Unauthorized);
+        return Ok(ApiResponse<CurrentUserResponse>.Success(await authService.GetCurrentUserAsync(userId, cancellationToken)));
+    }
+
     [AllowAnonymous]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)

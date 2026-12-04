@@ -17,27 +17,28 @@ public sealed class AuthorizationPermissionService(
 {
     private readonly IDatabase _database = redis.GetDatabase();
 
-    public async Task<bool> HasPermissionAsync(Guid userId, PermissionFunction function, PermissionAction action, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<string>> GetPermissionsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var cacheKey = $"auth:permissions:{userId}";
         var cached = await _database.StringGetAsync(cacheKey);
-        string[] permissions;
         if (cached.HasValue)
-        {
-            permissions = JsonSerializer.Deserialize<string[]>(cached.ToString()) ?? [];
-        }
-        else
-        {
-            permissions = await context.Set<UserRole>()
-                .Where(x => x.UserId == userId)
-                .SelectMany(x => x.Role.Permissions)
-                .Select(x => x.Function + ":" + x.Action)
-                .Distinct()
-                .ToArrayAsync(cancellationToken);
+            return JsonSerializer.Deserialize<string[]>(cached.ToString()) ?? [];
 
-            var cacheMinutes = Math.Max(1, authOptions.Value.PermissionCacheMinutes);
-            await _database.StringSetAsync(cacheKey, JsonSerializer.Serialize(permissions), TimeSpan.FromMinutes(cacheMinutes));
-        }
+        var permissions = await context.Set<UserRole>()
+            .Where(x => x.UserId == userId)
+            .SelectMany(x => x.Role.Permissions)
+            .Select(x => x.Function + ":" + x.Action)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
+
+        var cacheMinutes = Math.Max(1, authOptions.Value.PermissionCacheMinutes);
+        await _database.StringSetAsync(cacheKey, JsonSerializer.Serialize(permissions), TimeSpan.FromMinutes(cacheMinutes));
+        return permissions;
+    }
+
+    public async Task<bool> HasPermissionAsync(Guid userId, PermissionFunction function, PermissionAction action, CancellationToken cancellationToken = default)
+    {
+        var permissions = await GetPermissionsAsync(userId, cancellationToken);
 
         if (permissions.Contains("*:*", StringComparer.Ordinal)) return true;
         return permissions.Contains($"{ToStoredName(function)}:{ToStoredName(action)}", StringComparer.Ordinal);

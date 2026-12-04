@@ -21,6 +21,13 @@ public sealed class AuthService(
     IOptions<JwtSettings> jwtOptions,
     IAuthorizationPermissionService permissionService) : IAuthService
 {
+    public async Task<CurrentUserResponse> GetCurrentUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = await context.Set<ApplicationUser>().SingleOrDefaultAsync(x => x.Id == userId && x.IsActive, cancellationToken)
+            ?? throw new AppException(ReturnCodes.Unauthorized);
+        return new CurrentUserResponse(user.Id, user.Username, await permissionService.GetPermissionsAsync(user.Id, cancellationToken));
+    }
+
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
         var username = request.Username.Trim();
