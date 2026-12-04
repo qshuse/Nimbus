@@ -6,7 +6,7 @@ Các service dùng chung Docker network **`nimbus_default`**:
 
 - `ChatBotAI/docker-compose.yml` có project name `nimbus`, tạo network `nimbus_default` khi khởi động PostgreSQL, MinIO hoặc RabbitMQ.
 - `NimbusRAG` và `nimbus-web` khai báo network này là external.
-- Jenkins khởi động hạ tầng trước; không cần tạo network thủ công.
+- Khởi động hạ tầng trước bằng lệnh riêng bên dưới; lệnh đó tạo network.
 
 Trong network, các URL nội bộ là `postgres:5432`, `minio:9000`, `rabbitmq:5672`, `api:8080` và `lightrag:9621`.
 
@@ -63,7 +63,7 @@ Chạy từ workspace có checkout ba repo:
 docker compose --env-file /etc/django/chatbotai.compose.env -f ChatBotAI/docker-compose.yml up -d postgres minio rabbitmq
 
 # 2. Nimbus API
-docker compose --env-file /etc/django/chatbotai.compose.env -f ChatBotAI/docker-compose.yml up -d --build api
+docker compose --env-file /etc/django/chatbotai.compose.env -f ChatBotAI/docker-compose.yml up -d --build --no-deps api
 
 # 3. LightRAG + worker
 LIGHTRAG_ENV_FILE=/etc/django/nimbusrag.lightrag.env WORKER_ENV_FILE=/etc/django/nimbusrag.worker.env docker compose -f NimbusRAG/docker-compose.yml up -d --build
@@ -76,6 +76,8 @@ Xem trạng thái với `docker compose ps` trong từng project. Cổng public 
 
 ## Jenkins
 
-`Jenkinsfile` deploy ba repo ở nhánh `develop`. Cấu hình Jenkins job kiểu **Multibranch Pipeline** trỏ tới `qshuse/Nimbus`, và chạy agent Linux có Docker CLI, Docker Compose v2, quyền truy cập Docker daemon và quyền đọc `/etc/django/*`. Ba repo hiện public nên checkout không cần credential; nếu chuyển sang private, thêm Jenkins credential.
+Mỗi repo có một `Jenkinsfile` riêng. Tạo ba job kiểu **Multibranch Pipeline**, lần lượt trỏ tới `qshuse/Nimbus`, `qshuse/NimbusWorker` và `qshuse/NimbusClient`. Mỗi pipeline chỉ deploy khi chạy trên nhánh `develop`, nên sau khi PR được merge vào `develop`, job tương ứng deploy riêng API, LightRAG/worker hoặc web. Các job không khởi động DB, MinIO hay RabbitMQ.
 
-Pipeline chạy theo thứ tự: checkout → kiểm tra env → hạ tầng → API → LightRAG/worker → web → trạng thái deployment. Build/deploy dùng Compose, nên các service được nối vào network `nimbus_default`.
+Jenkins agent cần Docker CLI, Docker Compose v2, quyền truy cập Docker daemon, quyền đọc `/etc/django/*` và network `nimbus_default` đã được tạo trước đó bằng lệnh khởi động hạ tầng. Ba repo hiện public nên checkout không cần credential; nếu chuyển sang private, thêm Jenkins credential.
+
+Từng pipeline chỉ build và deploy service thuộc repo của nó; pipeline API dùng `--no-deps` để không tự khởi động hạ tầng. Tất cả container tham gia network `nimbus_default`.
