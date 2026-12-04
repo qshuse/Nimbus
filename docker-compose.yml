@@ -1,0 +1,93 @@
+# Nimbus: PostgreSQL + MinIO + API, tự khởi động lại khi máy/Docker restart.
+#   docker compose up -d --build
+name: nimbus
+
+services:
+  postgres:
+    # PostgreSQL 17 + pgvector (LightRAG lưu vector, KV, graph, doc status vào DB "lightrag")
+    # Bản trixie: cùng glibc 2.41 với postgres:17 đã tạo data -> không lệch collation
+    image: pgvector/pgvector:pg17-trixie
+    container_name: nimbus-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: NimbusDb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Chỉ chạy khi volume còn trống (lần khởi tạo đầu tiên)
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d NimbusDb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    # minio/minio đã ngừng phát hành trên Docker Hub; Chainguard build từ source MinIO
+    image: cgr.dev/chainguard/minio:latest
+    container_name: nimbus-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      # Cho phép browser PUT part qua presigned URL
+      MINIO_API_CORS_ALLOW_ORIGIN: "*"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Web console
+    volumes:
+      - miniodata:/data
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: nimbus-rabbitmq
+    restart: unless-stopped
+    hostname: nimbus-rabbitmq   # giữ cố định để không mất dữ liệu khi recreate container
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Management UI
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    image: nimbus-api:latest
+    container_name: nimbus-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development   # bật Swagger + auto migrate
+      SqlSettings__ConnectionString: "Host=postgres;Port=5432;Database=NimbusDb;Username=postgres;Password=postgres"
+      SqlSettings__AutoMigrate: "true"
+      MinioSettings__Endpoint: "http://minio:9000"
+      MinioSettings__PublicEndpoint: "http://localhost:9000"
+      MinioSettings__AccessKey: minioadmin
+      MinioSettings__SecretKey: minioadmin
+      RabbitMqSettings__HostName: rabbitmq
+      RabbitMqSettings__UserName: admin
+      RabbitMqSettings__Password: admin
+    ports:
+      - "5112:8080"
+
+volumes:
+  pgdata:
+  miniodata:
+  rabbitmqdata:

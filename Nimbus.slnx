@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Nimbus.API/Nimbus.API.csproj" />
+  <Project Path="Nimbus.Domain/Nimbus.Domain.csproj" />
+  <Project Path="Nimbus.Infrastructure/Nimbus.Infrastructure.csproj" />
+</Solution>

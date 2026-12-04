@@ -1,0 +1,41 @@
+@host = http://localhost:5112
+
+### Upload 1 hoặc nhiều file (multipart/form-data, field "Files")
+POST {{host}}/api/files/upload
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="Files"; filename="hello.txt"
+Content-Type: text/plain
+
+Hello MinIO!
+--boundary
+Content-Disposition: form-data; name="Files"; filename="hi.txt"
+Content-Type: text/plain
+
+Hi again!
+--boundary--
+
+### Danh sách file
+GET {{host}}/api/files?pageNumber=1&pageSize=20
+
+### Khởi tạo multipart upload (file 25 MB -> 3 part với partSize 10 MB)
+POST {{host}}/api/files/multipart/initiate
+Content-Type: application/json
+
+{ "fileName": "video.mp4", "contentType": "video/mp4", "size": 26214400 }
+
+### Lấy presigned URL cho tất cả part
+POST {{host}}/api/files/multipart/{{fileId}}/presigned-urls
+Content-Type: application/json
+
+{}
+
+### Danh sách part đã upload
+GET {{host}}/api/files/multipart/{{fileId}}/parts
+
+### Complete
+POST {{host}}/api/files/multipart/{{fileId}}/complete
+Content-Type: application/json
+
+{}
