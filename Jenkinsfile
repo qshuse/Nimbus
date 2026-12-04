@@ -6,6 +6,10 @@ pipeline {
     disableConcurrentBuilds()
   }
 
+  triggers {
+    pollSCM('H/1 * * * *')
+  }
+
   environment {
     SERVER_ENV_DIR = '/etc/django'
     ASPNETCORE_ENVIRONMENT = 'Development'
