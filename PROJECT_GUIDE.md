@@ -152,3 +152,7 @@ cd ~/NimbusRAG && docker compose up -d --build worker
 - `NimbusRAG/README.md`: worker, xử lý lỗi, cấu hình LightRAG.
 - `NimbusRAG/docs/knowledge-graph-ingestion.md`: chi tiết pipeline từ upload đến knowledge graph.
 - `nimbus-web/README.md`: các tab giao diện và proxy tới backend/LightRAG.
+
+## 8. Quy ước nhánh và commit
+
+Xem [`CONTRIBUTING.md`](CONTRIBUTING.md) để biết quy ước tạo nhánh và đặt tiêu đề commit.
