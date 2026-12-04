@@ -74,7 +74,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:?Set ASPNETCORE_ENVIRONMENT in the env file}
       JwtSettings__SecretKey: ${JWT_SECRET:?Set JWT_SECRET in the env file}
       SqlSettings__ConnectionString: "${SQL_CONNECTION_STRING:?Set SQL_CONNECTION_STRING in the env file}"
       SqlSettings__AutoMigrate: ${SQL_AUTO_MIGRATE:-true}

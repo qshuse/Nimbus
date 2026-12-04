@@ -8,6 +8,7 @@ pipeline {
 
   environment {
     SERVER_ENV_DIR = '/etc/django'
+    ASPNETCORE_ENVIRONMENT = 'Development'
   }
 
   stages {
