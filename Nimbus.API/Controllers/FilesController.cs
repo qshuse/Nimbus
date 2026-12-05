@@ -5,6 +5,8 @@ using Nimbus.Domain.Constants;
 using Nimbus.Domain.Dtos.Files;
 using Nimbus.Domain.Exceptions;
 using Nimbus.Infrastructure.Services.Interfaces;
+using Nimbus.API.Authorization;
+using Nimbus.Domain.Enums;
 
 namespace Nimbus.API.Controllers;
 
@@ -32,6 +34,7 @@ public class FilesController : BaseController
 
     /// <summary>Upload 1 hoặc nhiều file trong 1 request (field <c>Files</c>).</summary>
     [HttpPost("upload")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [Consumes("multipart/form-data")]
     [ProducesResponseType<ApiResponse<List<FileObjectDto>>>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Upload([FromForm] UploadFilesRequest request, CancellationToken ct)
@@ -54,6 +57,7 @@ public class FilesController : BaseController
 
     /// <summary>Bước 1: khởi tạo multipart upload, nhận về fileId, partSize và totalParts.</summary>
     [HttpPost("multipart/initiate")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [ProducesResponseType<ApiResponse<MultipartUploadSessionDto>>(StatusCodes.Status201Created)]
     public async Task<IActionResult> InitiateMultipart([FromBody] InitiateMultipartUploadRequest request, CancellationToken ct)
     {
@@ -67,6 +71,7 @@ public class FilesController : BaseController
     /// Mọi part phải đúng bằng partSize, trừ part cuối.
     /// </summary>
     [HttpPut("multipart/{fileId:guid}/parts/{partNumber:int}")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [Consumes("multipart/form-data")]
     [ProducesResponseType<ApiResponse<UploadedPartDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UploadPart(Guid fileId, int partNumber, [FromForm] UploadPartRequest request, CancellationToken ct)
@@ -81,6 +86,7 @@ public class FilesController : BaseController
     /// Bỏ trống partNumbers để lấy URL cho tất cả part.
     /// </summary>
     [HttpPost("multipart/{fileId:guid}/presigned-urls")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [ProducesResponseType<ApiResponse<List<PresignedPartUrlDto>>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPartUploadUrls(Guid fileId, [FromBody] GetPartUploadUrlsRequest? request, CancellationToken ct)
     {
@@ -90,6 +96,7 @@ public class FilesController : BaseController
 
     /// <summary>Danh sách part đã upload (dùng để resume khi mất kết nối).</summary>
     [HttpGet("multipart/{fileId:guid}/parts")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Read)]
     [ProducesResponseType<ApiResponse<List<UploadedPartDto>>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUploadedParts(Guid fileId, CancellationToken ct)
     {
@@ -99,6 +106,7 @@ public class FilesController : BaseController
 
     /// <summary>Bước 3: ghép các part thành file hoàn chỉnh.</summary>
     [HttpPost("multipart/{fileId:guid}/complete")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [ProducesResponseType<ApiResponse<FileObjectDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> CompleteMultipart(Guid fileId, [FromBody] CompleteMultipartUploadRequest? request, CancellationToken ct)
     {
@@ -108,6 +116,7 @@ public class FilesController : BaseController
 
     /// <summary>Huỷ multipart upload, MinIO sẽ xoá các part đã upload.</summary>
     [HttpDelete("multipart/{fileId:guid}")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Delete)]
     [ProducesResponseType<ApiResponse<bool>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> AbortMultipart(Guid fileId, CancellationToken ct)
     {
@@ -121,6 +130,7 @@ public class FilesController : BaseController
 
     /// <summary>Tìm kiếm file, lọc theo tên, trạng thái, RefName/RefKey.</summary>
     [HttpGet]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Read)]
     [ProducesResponseType<PagedApiResponse<FileObjectDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Search([FromQuery] FileSearchRequest request, CancellationToken ct)
     {
@@ -131,6 +141,7 @@ public class FilesController : BaseController
 
     /// <summary>Tất cả file (đã hoàn tất) gắn với 1 bản ghi, vd: /api/files/ref/Product/{productId}.</summary>
     [HttpGet("ref/{refName}/{refKey}")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Read)]
     [ProducesResponseType<ApiResponse<List<FileObjectDto>>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetByRef(string refName, string refKey, CancellationToken ct)
     {
@@ -140,6 +151,7 @@ public class FilesController : BaseController
 
     /// <summary>Gắn / đổi liên kết file với đối tượng. Gửi RefName và RefKey null để gỡ liên kết.</summary>
     [HttpPut("{id:guid}/ref")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Update)]
     [ProducesResponseType<ApiResponse<FileObjectDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateRef(Guid id, [FromBody] UpdateFileRefRequest request, CancellationToken ct)
     {
@@ -148,6 +160,7 @@ public class FilesController : BaseController
     }
 
     [HttpGet("{id:guid}")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Read)]
     [ProducesResponseType<ApiResponse<FileObjectDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken ct)
     {
@@ -157,6 +170,7 @@ public class FilesController : BaseController
 
     /// <summary>Stream file từ MinIO qua BE.</summary>
     [HttpGet("{id:guid}/download")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Download)]
     [ProducesResponseType<FileStreamResult>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Download(Guid id, CancellationToken ct)
     {
@@ -167,6 +181,7 @@ public class FilesController : BaseController
 
     /// <summary>Lấy presigned URL để client tải trực tiếp từ MinIO.</summary>
     [HttpGet("{id:guid}/download-url")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Download)]
     [ProducesResponseType<ApiResponse<PresignedUrlDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDownloadUrl(Guid id, CancellationToken ct)
     {
@@ -175,6 +190,7 @@ public class FilesController : BaseController
     }
 
     [HttpDelete("{id:guid}")]
+    [RequirePermission(PermissionFunction.Files, PermissionAction.Delete)]
     [ProducesResponseType<ApiResponse<bool>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {

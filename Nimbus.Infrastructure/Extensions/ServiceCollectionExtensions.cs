@@ -1,5 +1,6 @@
 using System.Text;
 using Nimbus.Domain.Constants;
+using Nimbus.Domain.Entities;
 using Nimbus.Domain.Repositories.Interfaces;
 using Nimbus.Domain.Settings;
 using Nimbus.Infrastructure.Data;
@@ -9,6 +10,7 @@ using Nimbus.Infrastructure.Services;
 using Nimbus.Infrastructure.Services.Interfaces;
 using Nimbus.Infrastructure.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +29,7 @@ public static class ServiceCollectionExtensions
         services.Configure<RabbitMqSettings>(configuration.GetSection(nameof(RabbitMqSettings)));
         services.Configure<MinioSettings>(configuration.GetSection(nameof(MinioSettings)));
         services.Configure<UploadSettings>(configuration.GetSection(nameof(UploadSettings)));
+        services.Configure<AuthSettings>(configuration.GetSection(nameof(AuthSettings)));
 
         var sqlSettings = configuration.GetSection(nameof(SqlSettings)).Get<SqlSettings>() ?? new SqlSettings();
         services.AddDbContext<ApplicationDbContext>(options => options.UseNpgsql(sqlSettings.ConnectionString));
@@ -50,6 +53,7 @@ public static class ServiceCollectionExtensions
         {
             authBuilder.AddJwtBearer(options =>
             {
+                options.MapInboundClaims = false;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
@@ -75,6 +79,19 @@ public static class ServiceCollectionExtensions
                         context.Response.Headers.WWWAuthenticate = JwtBearerDefaults.AuthenticationScheme;
                         await context.Response.WriteApiErrorAsync(returnCode);
                     },
+                    OnTokenValidated = async context =>
+                    {
+                        var tokenId = context.Principal?.FindFirst("jti")?.Value;
+                        if (string.IsNullOrWhiteSpace(tokenId))
+                        {
+                            context.Fail("Token không có jti.");
+                            return;
+                        }
+
+                        var permissions = context.HttpContext.RequestServices.GetRequiredService<IAuthorizationPermissionService>();
+                        if (await permissions.IsRevokedAsync(tokenId, context.HttpContext.RequestAborted))
+                            context.Fail("Token đã bị thu hồi.");
+                    },
                     OnForbidden = context => context.Response.WriteApiErrorAsync(ReturnCodes.Forbidden),
                 };
             });
@@ -93,6 +110,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRepositoryManager, RepositoryManager>();
 
         services.AddScoped<IServiceManager, ServiceManager>();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IAuthorizationPermissionService, AuthorizationPermissionService>();
+        services.AddScoped<IPasswordHasher<ApplicationUser>, PasswordHasher<ApplicationUser>>();
 
         return services;
     }
