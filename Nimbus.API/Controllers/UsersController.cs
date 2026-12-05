@@ -41,6 +41,20 @@ public sealed class UsersController(IUserService userService) : ControllerBase
         => Ok(ApiResponse<IReadOnlyList<ManagedRoleDto>>.Success(await userService.GetRolesAsync(cancellationToken)));
 
     [RequirePermission(PermissionFunction.Roles, PermissionAction.Manage)]
+    [HttpGet("roles/permission-catalog")]
+    public IActionResult GetPermissionCatalog()
+    {
+        var functions = Enum.GetValues<PermissionFunction>().Where(value => value != PermissionFunction.All);
+        var actions = Enum.GetValues<PermissionAction>().Where(value => value != PermissionAction.All);
+        var catalog = functions
+            .SelectMany(function => actions.Select(action => new PermissionCatalogItemDto(
+                $"{function}:{action}", function, action)))
+            .Append(new PermissionCatalogItemDto("*:*", PermissionFunction.All, PermissionAction.All))
+            .ToArray();
+        return Ok(ApiResponse<IReadOnlyList<PermissionCatalogItemDto>>.Success(catalog));
+    }
+
+    [RequirePermission(PermissionFunction.Roles, PermissionAction.Manage)]
     [HttpPost("roles")]
     public async Task<IActionResult> CreateRole([FromBody] CreateRoleRequest request, CancellationToken cancellationToken)
         => StatusCode(StatusCodes.Status201Created,
