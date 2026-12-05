@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nimbus.API.Authorization;
 using Nimbus.Domain.Common;
@@ -12,13 +11,6 @@ namespace Nimbus.API.Controllers;
 [Route("api")]
 public sealed class UsersController(IUserService userService) : ControllerBase
 {
-    /// <summary>Creates the first administrator; this endpoint is disabled as soon as any user exists.</summary>
-    [AllowAnonymous]
-    [HttpPost("users/bootstrap-admin")]
-    public async Task<IActionResult> BootstrapAdmin([FromBody] BootstrapAdminRequest request, CancellationToken cancellationToken)
-        => StatusCode(StatusCodes.Status201Created,
-            ApiResponse<ManagedUserDto>.Success(await userService.BootstrapAdminAsync(request, cancellationToken), StatusCodes.Status201Created));
-
     [RequirePermission(PermissionFunction.Users, PermissionAction.Manage)]
     [HttpGet("users")]
     public async Task<IActionResult> GetUsers(CancellationToken cancellationToken)
