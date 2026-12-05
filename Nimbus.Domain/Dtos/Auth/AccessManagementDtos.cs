@@ -3,6 +3,7 @@ using Nimbus.Domain.Enums;
 namespace Nimbus.Domain.Dtos.Auth;
 
 public sealed record PermissionGrantDto(PermissionFunction Function, PermissionAction Action);
+public sealed record PermissionCatalogItemDto(string Key, PermissionFunction Function, PermissionAction Action);
 public sealed record BootstrapAdminRequest(string Username, string Password);
 public sealed record CreateUserRequest(string Username, string Password, IReadOnlyList<Guid> RoleIds);
 public sealed record ReplaceUserRolesRequest(IReadOnlyList<Guid> RoleIds);
