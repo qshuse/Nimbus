@@ -1,4 +1,3 @@
-using System.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Nimbus.Domain.Constants;
@@ -16,39 +15,6 @@ public sealed class UserService(
     IPasswordHasher<ApplicationUser> passwordHasher,
     IAuthorizationPermissionService permissionService) : IUserService
 {
-    public async Task<ManagedUserDto> BootstrapAdminAsync(BootstrapAdminRequest request, CancellationToken cancellationToken = default)
-    {
-        var username = NormalizeUsername(request.Username);
-        ValidatePassword(request.Password);
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        if (await context.Set<ApplicationUser>().AnyAsync(cancellationToken))
-            throw new AppException(ReturnCodes.Conflict, message: "Bootstrap đã hoàn tất; database đã có user.");
-
-        var role = await context.Set<ApplicationRole>().SingleOrDefaultAsync(x => x.Name == "Administrators", cancellationToken);
-        if (role is null)
-        {
-            role = new ApplicationRole { Name = "Administrators" };
-            context.Set<ApplicationRole>().Add(role);
-        }
-        if (!await context.Set<RolePermission>().AnyAsync(x => x.RoleId == role.Id && x.Function == "*" && x.Action == "*", cancellationToken))
-            context.Set<RolePermission>().Add(new RolePermission { Role = role, Function = "*", Action = "*" });
-
-        var user = new ApplicationUser { Username = username };
-        user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
-        context.Set<ApplicationUser>().Add(user);
-        context.Set<UserRole>().Add(new UserRole { User = user, Role = role });
-        try
-        {
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex)
-        {
-            throw new AppException(ReturnCodes.Conflict, message: "Không thể tạo admin đầu tiên; hãy kiểm tra username hoặc thử lại.", innerException: ex);
-        }
-        return new ManagedUserDto(user.Id, user.Username, user.IsActive, [role.Name]);
-    }
-
     public async Task<ManagedUserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
     {
         var username = NormalizeUsername(request.Username);
