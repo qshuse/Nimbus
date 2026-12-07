@@ -8,7 +8,7 @@
 
 **Tiếng Việt** · [English](README.en.md)
 
-**Mục lục** · [Tính năng](#tính-năng-chính) · [Kiến trúc](#kiến-trúc-hệ-thống) · [Luồng tệp](#luồng-quản-lý-tệp) · [Phân quyền](#xác-thực-và-phân-quyền) · [Chạy local](#chạy-trên-máy-local)
+**Mục lục** · [Tính năng](#tính-năng-chính) · [Kiến trúc](#kiến-trúc-hệ-thống) · [Luồng tệp](#luồng-quản-lý-tệp) · [Phân quyền](#xác-thực-và-phân-quyền) · [Môi trường](#yêu-cầu-môi-trường) · [Chạy local](#chạy-trên-máy-local) · [Mã nguồn](#cấu-trúc-mã-nguồn)
 
 ---
 
@@ -88,9 +88,16 @@ JWT xác thực người dùng. Mỗi thao tác được bảo vệ kiểm tra q
 - **Quyền quản trị.** `Users:Manage` và `Roles:Manage` là hai quyền riêng. Cặp `*:*` cấp toàn quyền.
 - **Cache quyền và thu hồi token.** PostgreSQL lưu tài khoản, vai trò và quyền. Redis cache quyền và lưu token đã thu hồi. Khi phân quyền thay đổi, Nimbus xóa các mục cache liên quan.
 
-## Chạy trên máy local
+## Yêu cầu môi trường
 
-Cần Docker và Docker Compose v2.
+| Thành phần | Yêu cầu |
+| --- | --- |
+| Docker và Docker Compose v2 | Khởi động Docker trước khi chạy API, PostgreSQL, MinIO và RabbitMQ bằng Compose. |
+| Redis | Dùng Redis có sẵn mà container API kết nối được hoặc khởi động một instance ở bước 2 bên dưới. |
+| .NET 11 SDK | Cần khi build hoặc chạy API trực tiếp trên máy. Phiên bản SDK cơ sở là `11.0.100` theo [`global.json`](global.json). |
+| Cổng trên máy local | Khi dùng cấu hình Compose mặc định, để trống các cổng `5112` (API), `5432` (PostgreSQL), `9000` và `9001` (MinIO), `5672` và `15672` (RabbitMQ). |
+
+## Chạy trên máy local
 
 ### 1. Chuẩn bị cấu hình
 
@@ -116,6 +123,41 @@ docker compose ps
 ```
 
 Xem hợp đồng API ở chế độ Development. [Swagger UI](http://localhost:5112/swagger) · [Request mẫu](Nimbus.API/Nimbus.API.http)
+
+## Cấu trúc mã nguồn
+
+```text
+Nimbus/
+├── Nimbus.API/                    # HTTP API
+│   ├── Authorization/             # Kiểm tra quyền RBAC
+│   ├── Controllers/               # Xử lý request HTTP
+│   ├── Filters/                   # Kiểm tra dữ liệu request
+│   ├── Middlewares/               # Xử lý ngoại lệ tập trung
+│   ├── Models/Requests/           # Model dành riêng cho HTTP
+│   └── Program.cs                 # Khởi động và cấu hình API
+├── Nimbus.Domain/                 # Mô hình và hợp đồng dùng chung
+│   ├── Common/                    # Kiểu dữ liệu phản hồi
+│   ├── Constants/                 # Mã lỗi và tên RabbitMQ
+│   ├── Dtos/                      # DTO tệp, xác thực và phân quyền
+│   ├── Entities/                  # Thực thể dữ liệu
+│   ├── Enums/                     # Trạng thái tệp và kiểu quyền
+│   ├── Events/                    # Sự kiện vòng đời của tệp
+│   ├── Exceptions/                # Ngoại lệ nghiệp vụ
+│   ├── Repositories/Interfaces/   # Hợp đồng repository
+│   └── Settings/                  # Kiểu cấu hình ứng dụng
+├── Nimbus.Infrastructure/         # Nghiệp vụ và tích hợp
+│   ├── Data/                      # DbContext cho PostgreSQL
+│   │   ├── Configurations/        # Ánh xạ thực thể EF Core
+│   │   └── Migrations/            # Các thay đổi schema
+│   ├── Extensions/                # Đăng ký DI và tiện ích HTTP
+│   ├── Mappings/                  # Chuyển thực thể tệp sang DTO
+│   ├── Messaging/                 # RabbitMQ và trình gửi outbox
+│   ├── Repositories/              # Triển khai truy cập dữ liệu
+│   ├── Services/                  # Nghiệp vụ tệp, xác thực và quản trị
+│   │   └── Interfaces/            # Hợp đồng service
+│   └── Storage/                   # Lưu trữ đối tượng qua MinIO
+└── Nimbus.slnx                    # Solution của ba project .NET
+```
 
 ## Tài liệu phát triển
 
