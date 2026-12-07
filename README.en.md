@@ -1,70 +1,127 @@
 # Nimbus API
 
+> **File management, role-based access control, and document indexing.**
+>
+> Nimbus lets the web application store, find, and download files. NimbusRAG synchronizes document content with LightRAG for search and Q&A.
+
+![Technology stack: ASP.NET Core 11, PostgreSQL 17, MinIO, RabbitMQ, and Redis](docs/images/technology-stack.svg)
+
 [Tiếng Việt](README.md) · **English**
 
-Nimbus is the file management and access control backend for the Nimbus system. The web application uses it to upload, find, and download files. The NimbusRAG worker synchronizes changes with LightRAG for document search and Q&A.
+**Contents** · [Features](#key-features) · [Architecture](#system-architecture) · [File workflows](#file-workflows) · [Access control](#authentication-and-authorization) · [Run locally](#run-locally)
+
+---
+
+## Key features
+
+- 📁 **File management.** Upload directly or split large files into parts. Find files by metadata and download them through the API or with a presigned URL.
+- 🔎 **Document indexing.** Upload and deletion events travel through RabbitMQ so NimbusRAG can update LightRAG in the background.
+- 🔐 **Role-based access control.** Manage permissions for file reads, uploads, downloads, deletions, and administrative actions.
 
 ## System architecture
 
 ```mermaid
-flowchart TD
-    Web["nimbus-web or an integration client"] --> API["Nimbus API · ASP.NET Core"]
-    API --> MinIO["MinIO · File contents"]
-    API --> DB["PostgreSQL · Metadata, permissions, and outbox"]
-    API --> Redis["Redis · Permission cache and token revocation"]
-    DB --> Publisher["Outbox Publisher"]
-    Publisher --> RabbitMQ["RabbitMQ"]
-    RabbitMQ --> Worker["NimbusRAG worker"]
-    Worker -->|Reads original files| MinIO
-    Worker --> LightRAG["LightRAG · Document index"]
+flowchart LR
+    Client["nimbus-web / Client"] --> API["Nimbus API"]
+    API --> MinIO["MinIO<br/>File contents"]
+    API --> DB["PostgreSQL<br/>Metadata, permissions, and outbox"]
+    API --> Redis["Redis<br/>Permission cache and revoked tokens"]
+    classDef client fill:#183B59,stroke:#63ABE1,color:#F5FAFF
+    classDef service fill:#0D4259,stroke:#55C3DB,color:#F5FCFF,stroke-width:2px
+    classDef storage fill:#282E4D,stroke:#92A2E5,color:#F5F6FF
+    class Client client
+    class API service
+    class MinIO,DB,Redis storage
+    linkStyle default stroke:#7589A6,stroke-width:1.7px
 ```
 
 | Project | Responsibilities |
 | --- | --- |
 | [Nimbus.API](Nimbus.API) | Accepts requests, handles authentication and authorization, and returns responses. |
-| [Nimbus.Domain](Nimbus.Domain) | Defines shared entities, data contracts, events, and permission types. |
+| [Nimbus.Domain](Nimbus.Domain) | Defines entities, data contracts, events, and permission types. |
 | [Nimbus.Infrastructure](Nimbus.Infrastructure) | Runs application workflows and integrates PostgreSQL, MinIO, RabbitMQ, and Redis. |
 
-`nimbus-web` and `NimbusRAG` live in separate repositories. The [full stack guide](PROJECT_GUIDE.md) explains how the components run together.
+`nimbus-web` and `NimbusRAG` live in separate repositories. See how to run them together in the [full stack guide](PROJECT_GUIDE.md).
 
 ## File workflows
 
-1. **Upload.** Clients can send files through Nimbus or upload individual parts directly to MinIO using presigned URLs. When the upload completes, Nimbus saves its metadata and the `file.uploaded` event in the same PostgreSQL transaction.
-2. **Index.** A background process reads the outbox and publishes events to RabbitMQ. The worker reads the original file from MinIO, converts it to Markdown, and sends the result to LightRAG. The outbox lets the publisher retry after a temporary RabbitMQ outage. The worker needs to handle duplicate events when a delivery is retried.
-3. **Find and download.** Nimbus reads file metadata from PostgreSQL. Clients can stream the file through the API or download it directly from MinIO using an expiring presigned URL.
-4. **Delete.** Nimbus marks the metadata as deleted and writes `file.deleted` to the outbox in the same transaction, then calls MinIO to clean up the file. The worker consumes the event and removes the corresponding document from LightRAG.
+```mermaid
+flowchart LR
+    Outbox["Outbox<br/>PostgreSQL"] --> Publisher["Outbox<br/>Publisher"]
+    Publisher --> Broker["RabbitMQ"]
+    Broker --> Worker["NimbusRAG<br/>Worker"]
+    Worker --> LightRAG["LightRAG"]
+    classDef application fill:#0D4259,stroke:#55C3DB,color:#F5FCFF
+    classDef message fill:#493815,stroke:#E6B65E,color:#FFF8E8
+    classDef index fill:#224337,stroke:#68B59B,color:#F1FFF8
+    class Outbox application
+    class Publisher,Broker message
+    class Worker,LightRAG index
+    linkStyle default stroke:#7589A6,stroke-width:1.7px
+```
+
+| Operation | How data moves through the system |
+| --- | --- |
+| **Upload** | Clients send files through Nimbus or upload parts directly to MinIO using presigned URLs. When an upload completes, Nimbus saves the metadata and `file.uploaded` in the same PostgreSQL transaction. |
+| **Index** | The publisher sends events from the outbox to RabbitMQ. The worker reads the original from MinIO, converts it to Markdown, and sends it to LightRAG. The outbox supports retries after a temporary RabbitMQ outage. The worker handles duplicate events. |
+| **Find and download** | Nimbus reads metadata from PostgreSQL. Clients download file contents through the API or with an expiring presigned URL. |
+| **Delete** | Nimbus marks the metadata as deleted and records `file.deleted` in the same transaction, then calls MinIO to clean up the file. The worker removes the corresponding document from LightRAG. |
 
 ## Authentication and authorization
 
-Nimbus uses JWTs to identify users and role-based access control (RBAC) to decide which actions they can perform. PostgreSQL stores accounts, roles, and permissions. Redis caches permissions and tracks revoked tokens.
+```mermaid
+flowchart LR
+    User["User"] -->|Assigned| Role["Role"]
+    Role -->|Grants| Permission["Permission"]
+    classDef identity fill:#183B59,stroke:#63ABE1,color:#F5FAFF
+    classDef role fill:#282E4D,stroke:#92A2E5,color:#F5F6FF
+    classDef permission fill:#224337,stroke:#68B59B,color:#F1FFF8
+    class User identity
+    class Role role
+    class Permission permission
+    linkStyle default stroke:#7589A6,stroke-width:1.7px
+```
 
-- **Users → Roles → Permissions.** A user can have multiple roles. Their effective permissions are the combined grants from those roles.
-- **Permissions pair a function with an action.** For example, `Files:Read` allows reading file metadata and `Files:Upload` allows uploads. `Users:Manage` and `Roles:Manage` are separate administrative permissions. The `*:*` pair grants full access.
-- **Permissions are checked per request.** Each protected operation requires its corresponding permission. Role or permission changes invalidate affected cache entries, and signing out revokes the current token.
+JWTs authenticate users. Each protected operation checks its required permission through RBAC. A user can have multiple roles and receives the combined grants from those roles.
+
+- **File permissions.** `Files:Read` allows reading metadata, `Files:Upload` allows uploads, and `Files:Download` allows downloads.
+- **Administrative permissions.** `Users:Manage` and `Roles:Manage` grant separate administrative capabilities. The `*:*` pair grants full access.
+- **Permission cache and token revocation.** PostgreSQL stores accounts, roles, and permissions. Redis caches permissions and tracks revoked tokens. Changes to role assignments or grants invalidate affected permission cache entries.
 
 ## Run locally
 
-You need Docker and Docker Compose v2. From the repository root, copy [`.env.example`](.env.example) to `.env` if the file is missing, then fill in your local configuration.
+You need Docker and Docker Compose v2.
+
+### 1. Prepare local configuration
+
+From the repository root, copy [`.env.example`](.env.example) to `.env` if the file is missing, then fill in the local settings.
+
+### 2. Start infrastructure services
 
 ```sh
 docker compose up -d postgres minio rabbitmq
 ```
 
-Redis runs separately. Set `REDIS_CONNECTION_STRING` to a Redis address the API container can reach. To start a new local Redis instance at the sample configuration's `redis:6379` address, run the following command.
+Redis runs separately. Set `REDIS_CONNECTION_STRING` to a Redis address the API container can reach. To start a new Redis instance at the default `redis:6379` address, run this command.
 
 ```sh
 docker run -d --name nimbus-redis --network nimbus_default --network-alias redis -v nimbus_redis_data:/data redis:7-alpine redis-server --appendonly yes --appendfsync everysec
 ```
+
+### 3. Start the API
 
 ```sh
 docker compose up -d --build api
 docker compose ps
 ```
 
-View the API contract in [Swagger UI](http://localhost:5112/swagger) when running in Development. See [Nimbus.API.http](Nimbus.API/Nimbus.API.http) for example requests.
+View the API contract when running in Development. [Swagger UI](http://localhost:5112/swagger) · [Example requests](Nimbus.API/Nimbus.API.http)
 
 ## Developer documentation
 
-- Source conventions, .NET build commands, and EF Core migrations. [AGENTS.md](AGENTS.md)
-- Docker Compose and Jenkins deployment. [DEPLOYMENT.md](DEPLOYMENT.md)
-- Branch and commit conventions. [CONTRIBUTING.md](CONTRIBUTING.md)
+| Document | Contents |
+| --- | --- |
+| [PROJECT_GUIDE.md](PROJECT_GUIDE.md) | Architecture and startup steps for the full stack. |
+| [AGENTS.md](AGENTS.md) | Source conventions, .NET build commands, and EF Core migrations. |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Deployment with Docker Compose and Jenkins. |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Branch and commit conventions. |
