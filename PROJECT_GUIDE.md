@@ -1,79 +1,78 @@
-# Nimbus — hướng dẫn đọc lại và chạy dự án
+# Nimbus project guide
 
-Tài liệu này tóm tắt ba thư mục `ChatBotAI`, `NimbusRAG`, `nimbus-web`: vai trò từng phần, luồng dữ liệu và các lệnh để build/chạy lại trên máy local.
+This guide explains how the `ChatBotAI`, `NimbusRAG`, and `nimbus-web` checkouts fit together, how data flows through the system, and how to run the full stack locally. The commands below use `ChatBotAI` as the checkout directory for this backend repository.
 
-## 1. Sơ đồ tổng thể
+## 1. System overview
 
 ```text
 nimbus-web (Next.js :3000)
-   │ upload / xem file / chat
+   │ upload / browse files / chat
    ▼
 ChatBotAI (ASP.NET API :5112)
-   ├── PostgreSQL: metadata file + outbox
-   ├── MinIO: file gốc
+   ├── PostgreSQL: file metadata + outbox
+   ├── MinIO: original files
    └── OutboxPublisherService → RabbitMQ
                                   │ file.uploaded / file.deleted
                                   ▼
 NimbusRAG worker (Python)
    ├── upload: MinIO → Markdown → LightRAG
-   └── delete: tìm document theo file_source → xóa khỏi LightRAG
+   └── delete: find the document by file_source → remove it from LightRAG
                                       │
                                       ▼
 LightRAG API/WebUI (:9621)
    ├── Ollama: embedding
-   └── PostgreSQL database `lightrag`: chunks, vectors, graph, trạng thái
+   └── PostgreSQL database `lightrag`: chunks, vectors, graph, processing status
 ```
 
-Các thư mục là ba project riêng, mỗi thư mục có Docker Compose hoặc lệnh chạy riêng:
+Each project has its own Docker Compose configuration or startup commands.
 
-| Thư mục | Vai trò | Công nghệ |
-|---|---|---|
-| `ChatBotAI/` | API quản lý file, metadata, MinIO và sự kiện | .NET, PostgreSQL, MinIO, RabbitMQ |
-| `NimbusRAG/` | Worker nhận event và LightRAG server | Python, LightRAG, Ollama |
-| `nimbus-web/` | Giao diện upload, danh sách file, trạng thái RAG và chat | Next.js |
+| Directory | Responsibility | Technology |
+| --- | --- | --- |
+| `ChatBotAI/` | API for file storage, metadata, and file events. | .NET, PostgreSQL, MinIO, RabbitMQ |
+| `NimbusRAG/` | File event worker and LightRAG server. | Python, LightRAG, Ollama |
+| `nimbus-web/` | Web interface for uploads, file browsing, RAG status, and chat. | Next.js |
 
-## 2. Luồng upload và xóa
+## 2. File upload and deletion workflows
 
-### Upload
+### Upload a file
 
-1. Web gửi file tới Nimbus API.
-2. API lưu file trong MinIO và metadata trong PostgreSQL.
-3. Trong cùng lần lưu DB, API ghi event `file.uploaded` vào `outbox_messages`.
-4. `OutboxPublisherService` chạy nền, đọc outbox chưa gửi, publish lên exchange `nimbus.files` của RabbitMQ, rồi đánh dấu message đã gửi.
-5. Worker lấy message từ queue `nimbus.file-uploaded`, tải file từ MinIO, chuyển thành Markdown và gửi sang LightRAG.
-6. LightRAG xử lý nền, tạo chunks, vectors và graph trong database `lightrag`.
+1. The web client uploads the file to the Nimbus API.
+2. The API stores the original file in MinIO and its metadata in PostgreSQL.
+3. In the same database transaction as the metadata change, the API writes a `file.uploaded` event to `outbox_messages`.
+4. The background `OutboxPublisherService` reads pending events, publishes them to the RabbitMQ exchange `nimbus.files`, and marks them as sent.
+5. The worker consumes the event from `nimbus.file-uploaded`, downloads the original file from MinIO, converts it to Markdown, and submits it to LightRAG.
+6. LightRAG processes the document in the background and stores chunks, vectors, and graph data in the `lightrag` database.
 
-Outbox giúp event vẫn được gửi lại nếu RabbitMQ tạm thời không hoạt động. Worker xử lý theo kiểu at-least-once, nên thao tác được thiết kế idempotent.
+The outbox lets the publisher retry events after a temporary RabbitMQ outage. Delivery is at least once, so the worker handles events idempotently.
 
-### Xóa file
+### Delete a file
 
-`DELETE /api/files/{id}` giữ hành vi hiện tại của .NET: đánh dấu metadata đã xóa và xóa object khỏi MinIO. API đồng thời ghi `file.deleted` vào outbox. Worker nhận event, dựng `file_source` theo dạng `{file_id}_{file_name}`, tìm document LightRAG tương ứng và xóa nó. Nếu document không còn tồn tại thì worker coi như đã xử lý xong.
+`DELETE /api/files/{id}` marks the metadata as deleted, records `file.deleted` in the outbox, and calls MinIO to remove the stored object. The worker builds `file_source` as `{file_id}_{file_name}`, finds the matching document in LightRAG, and removes it. If the document is already absent, the worker treats the deletion as complete.
 
-Event upload và delete dùng cùng queue để giữ thứ tự xử lý. Queue giữ tên cũ `nimbus.file-uploaded`, nhưng hiện nhận cả hai loại event.
+Both event types use the `nimbus.file-uploaded` queue to preserve processing order.
 
-## 3. Cấu hình môi trường
+## 3. Environment configuration
 
-Không commit hoặc dán giá trị bí mật trong file này. Khi chạy, kiểm tra các file môi trường đã tồn tại và có cấu hình phù hợp:
+Keep secret values out of this guide and out of Git. Check that these environment files exist and contain the settings for your installation.
 
-- `NimbusRAG/lightrag/.env`: LightRAG API key, LLM provider/key, embedding và PostgreSQL.
-- `NimbusRAG/worker/.env`: RabbitMQ, MinIO, LightRAG URL/API key, retry và giới hạn file.
-- `nimbus-web/.env.local`: URL backend/LightRAG và cấu hình giao diện.
+| File | Settings |
+| --- | --- |
+| `NimbusRAG/lightrag/.env` | LightRAG API key, LLM provider and key, embedding settings, and PostgreSQL. |
+| `NimbusRAG/worker/.env` | RabbitMQ, MinIO, LightRAG URL and API key, retries, and file limits. |
+| `nimbus-web/.env.local` | Backend and LightRAG URLs, plus web client settings. |
 
-Nếu máy mới chưa có các file này, sao chép file `.env.example` tương ứng rồi điền giá trị tại máy local. Đừng thay file `.env` đang dùng bằng bản example.
-Compose yêu cầu các mật khẩu thay vì nhúng credential mặc định. Đồng bộ PostgreSQL password giữa `ChatBotAI/.env` và `NimbusRAG/lightrag/.env`; đồng bộ RabbitMQ và MinIO credential với `NimbusRAG/worker/.env`.
+On a new machine, copy the corresponding `.env.example` for any missing environment file and fill in the local values. Keep any existing environment files. Compose requires the database and service credentials to be set explicitly. Use the same PostgreSQL credentials in `ChatBotAI/.env` and `NimbusRAG/lightrag/.env`. Match the RabbitMQ and MinIO credentials in `NimbusRAG/worker/.env` to those in `ChatBotAI/.env`.
 
-Các điểm kết nối trong Docker Compose hiện tại:
+- The API container reaches PostgreSQL, MinIO, and RabbitMQ by their Docker service names.
+- The worker connects to MinIO at `minio:9000`, LightRAG at `lightrag:9621`, and RabbitMQ at `rabbitmq:5672`.
+- The worker and LightRAG join `nimbus_default`, the Docker network created by the backend Compose project.
+- The browser connects to Next.js. Next.js proxies requests to the API and LightRAG using its server-side configuration.
 
-- API trong container gọi PostgreSQL, MinIO và RabbitMQ bằng tên service Docker.
-- Worker gọi MinIO qua `minio:9000`, LightRAG qua `lightrag:9621`, RabbitMQ qua `rabbitmq:5672`.
-- Worker và LightRAG cùng dùng network Docker `nimbus_default`, do Compose của `ChatBotAI` tạo.
-- Web browser gọi Next.js; Next.js proxy tiếp tới API/LightRAG theo cấu hình server-side.
+## 4. Build and run the full stack
 
-## 4. Build và chạy lại toàn bộ stack
+Start the projects in the following order so that the shared network and dependencies are available.
 
-Mở terminal tại từng thư mục. Khởi động theo đúng thứ tự để network và dependency sẵn sàng.
-
-### Bước 1: Backend, PostgreSQL, MinIO, RabbitMQ
+### Step 1 — Backend, PostgreSQL, MinIO, and RabbitMQ
 
 ```bash
 cd ~/ChatBotAI
@@ -82,11 +81,11 @@ docker compose up -d --build
 docker compose ps
 ```
 
-API: <http://localhost:5112/swagger>  
-MinIO API/console: <http://localhost:9000> / <http://localhost:9001>  
-RabbitMQ management: <http://localhost:15672>
+- Nimbus API documentation. [Swagger UI](http://localhost:5112/swagger)
+- MinIO. [S3 API](http://localhost:9000) · [Console](http://localhost:9001)
+- RabbitMQ. [Management UI](http://localhost:15672)
 
-### Bước 2: LightRAG và worker
+### Step 2 — LightRAG and worker
 
 ```bash
 cd ~/NimbusRAG
@@ -96,12 +95,11 @@ docker compose up -d --build
 docker compose ps
 ```
 
-LightRAG WebUI/API: <http://localhost:9621>  
-Swagger: <http://localhost:9621/docs>
+Ollama may need time to download the embedding model on the first run. The worker starts after LightRAG becomes healthy.
 
-Lần chạy đầu có thể cần thời gian để Ollama tải embedding model. Worker chỉ bắt đầu khi LightRAG healthy.
+- LightRAG. [Web UI](http://localhost:9621) · [API documentation](http://localhost:9621/docs)
 
-### Bước 3: Web client
+### Step 3 — Web client
 
 ```bash
 cd ~/nimbus-web
@@ -109,58 +107,58 @@ npm install
 npm run dev
 ```
 
-Mở <http://localhost:3000>, dùng tab Upload, Files và LightRAG để thử luồng.
+Use the Upload, Files, and LightRAG tabs to try the full workflow. [Web client](http://localhost:3000)
 
-## 5. Xem trạng thái và log
+## 5. Check status and logs
 
 ```bash
-# Trong ChatBotAI
+# In ChatBotAI
 docker compose ps
 docker compose logs -f api
 
-# Trong NimbusRAG
+# In NimbusRAG
 docker compose ps
 docker compose logs -f worker
 docker compose logs -f lightrag
 ```
 
-Queue và dead-letter queue có thể xem trong RabbitMQ management hoặc bằng:
+You can inspect the queue and dead-letter queue in RabbitMQ Management or run the following command.
 
 ```bash
 docker exec nimbus-rabbitmq rabbitmqctl list_queues name messages consumers
 ```
 
-Khi xóa file, kiểm tra log worker để thấy event `file.deleted` được xử lý; nếu thất bại hết lượt, xem queue `nimbus.file-uploaded.dlq`.
+After deleting a file, check the worker log for `file.deleted`. If the worker exhausts its retries, inspect `nimbus.file-uploaded.dlq`.
 
-## 6. Dừng và dữ liệu lưu ở đâu
+## 6. Stop the stack and keep its data
 
-Để dừng container mà giữ dữ liệu:
+Stop the containers with these commands.
 
 ```bash
 cd ~/NimbusRAG && docker compose down
 cd ~/ChatBotAI && docker compose down
 ```
 
-Không thêm cờ `-v` nếu muốn giữ dữ liệu Docker volumes. PostgreSQL, MinIO và RabbitMQ dùng named volumes trong Compose của `ChatBotAI`; LightRAG có thư mục dữ liệu bind mount ở `NimbusRAG/lightrag/data/`, còn Ollama dùng named volume. Vì vậy chỉ xóa container không đồng nghĩa xóa dữ liệu.
+Omit `-v` to preserve Docker volumes. PostgreSQL, MinIO, and RabbitMQ use named volumes in the backend Compose project. LightRAG uses the bind-mounted directory `NimbusRAG/lightrag/data/`, and Ollama uses a named volume. These storage locations persist when their containers are removed.
 
-Khởi động lại theo thứ tự ở mục 4. Nếu chỉ sửa source code .NET hoặc worker, build lại service tương ứng:
+Restart the projects in the order shown in section 4. If a change affects only the .NET API or the worker, rebuild the corresponding service.
 
 ```bash
 cd ~/ChatBotAI && docker compose up -d --build api
 cd ~/NimbusRAG && docker compose up -d --build worker
 ```
 
-## 7. Tài liệu chi tiết trong repo
+## 7. Related documentation
 
-- `ChatBotAI/README.md`: endpoint file, multipart upload, cấu hình API và topology RabbitMQ.
-- `NimbusRAG/README.md`: worker, xử lý lỗi, cấu hình LightRAG.
-- `NimbusRAG/docs/knowledge-graph-ingestion.md`: chi tiết pipeline từ upload đến knowledge graph.
-- `nimbus-web/README.md`: các tab giao diện và proxy tới backend/LightRAG.
+- Backend architecture, file workflows, and local API setup. [README.md](README.md)
+- Worker behavior, error handling, and LightRAG setup in `NimbusRAG/README.md`.
+- The pipeline from file upload to knowledge graph in `NimbusRAG/docs/knowledge-graph-ingestion.md`.
+- Web client tabs and proxy configuration in `nimbus-web/README.md`.
 
-## 8. Quy ước nhánh và commit
+## 8. Branch and commit conventions
 
-Xem [`CONTRIBUTING.md`](CONTRIBUTING.md) để biết quy ước tạo nhánh và đặt tiêu đề commit.
+See the branch naming and commit title rules in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## 9. Deploy trên server
+## 9. Server deployment
 
-Network dùng chung là `nimbus_default`. Cách chạy riêng DB/MinIO/RabbitMQ, các file env dưới `/etc/django`, và Jenkins pipeline được mô tả trong [`DEPLOYMENT.md`](DEPLOYMENT.md).
+The server stack uses the shared `nimbus_default` network. Setup covers the infrastructure services, environment files under `/etc/django`, and the Jenkins pipelines. [DEPLOYMENT.md](DEPLOYMENT.md)
