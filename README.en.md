@@ -8,7 +8,7 @@
 
 [Tiếng Việt](README.md) · **English**
 
-**Contents** · [Features](#key-features) · [Architecture](#system-architecture) · [File workflows](#file-workflows) · [Access control](#authentication-and-authorization) · [Run locally](#run-locally)
+**Contents** · [Features](#key-features) · [Architecture](#system-architecture) · [File workflows](#file-workflows) · [Access control](#authentication-and-authorization) · [Requirements](#environment-requirements) · [Run locally](#run-locally) · [Source layout](#source-code-layout)
 
 ---
 
@@ -88,9 +88,16 @@ JWTs authenticate users. Each protected operation checks its required permission
 - **Administrative permissions.** `Users:Manage` and `Roles:Manage` grant separate administrative capabilities. The `*:*` pair grants full access.
 - **Permission cache and token revocation.** PostgreSQL stores accounts, roles, and permissions. Redis caches permissions and tracks revoked tokens. Changes to role assignments or grants invalidate affected permission cache entries.
 
-## Run locally
+## Environment requirements
 
-You need Docker and Docker Compose v2.
+| Component | Requirement |
+| --- | --- |
+| Docker and Docker Compose v2 | Start Docker before using Compose to run the API, PostgreSQL, MinIO, and RabbitMQ. |
+| Redis | Use an existing Redis instance the API container can reach or start one in step 2 below. |
+| .NET 11 SDK | Required when building or running the API directly on the host. The base SDK version is `11.0.100` in [`global.json`](global.json). |
+| Host ports | For the default Compose setup, keep ports `5112` (API), `5432` (PostgreSQL), `9000` and `9001` (MinIO), and `5672` and `15672` (RabbitMQ) available. |
+
+## Run locally
 
 ### 1. Prepare local configuration
 
@@ -116,6 +123,41 @@ docker compose ps
 ```
 
 View the API contract when running in Development. [Swagger UI](http://localhost:5112/swagger) · [Example requests](Nimbus.API/Nimbus.API.http)
+
+## Source code layout
+
+```text
+Nimbus/
+├── Nimbus.API/                    # HTTP API
+│   ├── Authorization/             # RBAC enforcement
+│   ├── Controllers/               # HTTP request handlers
+│   ├── Filters/                   # Request validation
+│   ├── Middlewares/               # Centralized exception handling
+│   ├── Models/Requests/           # HTTP-specific request models
+│   └── Program.cs                 # API startup and configuration
+├── Nimbus.Domain/                 # Shared models and contracts
+│   ├── Common/                    # Response models
+│   ├── Constants/                 # Error codes and RabbitMQ names
+│   ├── Dtos/                      # File, authentication, and access DTOs
+│   ├── Entities/                  # Data entities
+│   ├── Enums/                     # File states and permission types
+│   ├── Events/                    # File lifecycle events
+│   ├── Exceptions/                # Application exceptions
+│   ├── Repositories/Interfaces/   # Repository contracts
+│   └── Settings/                  # Typed application settings
+├── Nimbus.Infrastructure/         # Application logic and integrations
+│   ├── Data/                      # PostgreSQL DbContext
+│   │   ├── Configurations/        # EF Core entity mappings
+│   │   └── Migrations/            # Database schema changes
+│   ├── Extensions/                # Dependency registration and HTTP helpers
+│   ├── Mappings/                  # File entity-to-DTO mappings
+│   ├── Messaging/                 # RabbitMQ and outbox publishing
+│   ├── Repositories/              # Data access implementations
+│   ├── Services/                  # File, authentication, and management logic
+│   │   └── Interfaces/            # Service contracts
+│   └── Storage/                   # MinIO object storage
+└── Nimbus.slnx                    # .NET solution for the three projects
+```
 
 ## Developer documentation
 
