@@ -1,71 +1,106 @@
-# Nimbus – File Storage API (.NET 11 + MinIO)
+# Nimbus API
 
-Kiến trúc theo `cloud-mes-backend` (nhánh `develop`): **Domain / Infrastructure / API**, Repository + RepositoryManager, ServiceManager, `ApiResponse<T>`, `AppException` + `ReturnCodes`.
+Nimbus là API lưu trữ tệp và quản lý quyền truy cập, xây dựng trên ASP.NET Core 11. Nội dung tệp được lưu trong MinIO, metadata trong PostgreSQL. Sự kiện tải lên và xóa tệp được chuyển qua RabbitMQ để worker NimbusRAG cập nhật tài liệu trong LightRAG.
 
-```
-Nimbus.Domain          Entities, DTOs, Settings, ReturnCodes, repository interfaces
-Nimbus.Infrastructure  EF Core (PostgreSQL), repositories, MinIO storage, services, DI
-Nimbus.API             Controllers, filters, global exception handler, Program.cs
-```
+## Chạy trên máy local
 
-## Chạy local
+Cần Docker và Docker Compose v2. Tại thư mục gốc, sao chép [`.env.example`](.env.example) thành `.env` nếu chưa có, rồi điền cấu hình môi trường. Khởi động các dịch vụ hạ tầng trước để Docker tạo mạng `nimbus_default`.
 
-```bash
-test -f .env || cp .env.example .env  # chỉ tạo file nếu chưa có; đổi placeholder
-docker compose up -d --build   # PostgreSQL :5432, MinIO :9000/:9001, RabbitMQ :5672/:15672, API :5112/swagger
+```sh
+docker compose up -d postgres minio rabbitmq
 ```
 
-Ở Development, `SqlSettings:AutoMigrate=true` tự chạy migration; bucket được tạo tự động khi khởi động.
+Redis chạy riêng. Nếu đã có Redis, đặt `REDIS_CONNECTION_STRING` trỏ tới địa chỉ mà container API có thể truy cập. Nếu chưa có, chạy lệnh sau một lần để dùng địa chỉ `redis:6379` trong cấu hình mẫu.
 
-Thêm migration: `dotnet ef migrations add <Name> -p Nimbus.Infrastructure -s Nimbus.API -o Data/Migrations`
-
-## Upload
-
-| Cách | Khi nào | Endpoint |
-|---|---|---|
-| Direct (multipart/form-data) | file ≤ `MaxDirectUploadSizeMb` (100 MB) | `POST /api/files/upload` (field `Files`, 1 hoặc nhiều file) |
-| Chunked qua BE | file lớn, client không truy cập được MinIO | initiate → `PUT /multipart/{id}/parts/{n}` (field `Chunk`) → complete |
-| Chunked presigned | file lớn, client PUT thẳng lên MinIO (không tốn băng thông BE) | initiate → `POST /multipart/{id}/presigned-urls` → client PUT từng part → complete |
-
-Luồng chunked:
-
-1. `POST /api/files/multipart/initiate` `{ fileName, contentType, size }` → `{ fileId, partSize, totalParts }`
-2. Cắt file theo `partSize` (part cuối nhỏ hơn), upload từng part. Có thể upload song song.
-3. Resume: `GET /api/files/multipart/{fileId}/parts` để biết part nào đã có.
-4. `POST /api/files/multipart/{fileId}/complete` với body `{}` (server tự lấy danh sách part từ MinIO) hoặc `{ parts: [{ partNumber, eTag }] }`.
-5. Huỷ: `DELETE /api/files/multipart/{fileId}`.
-
-Cấu hình cho FE: `GET /api/files/upload-config` trả `multipartThresholdBytes` (file lớn hơn thì dùng multipart), `partSizeBytes`, các giới hạn dung lượng, `allowedExtensions`.
-
-Download: `GET /api/files/{id}/download` (stream qua BE) hoặc `GET /api/files/{id}/download-url` (presigned URL).
-
-## Authentication và RBAC
-
-API dùng JWT 30 ngày. Password được hash bằng ASP.NET PasswordHasher; permission được cache trong Redis; logout blacklist `jti` đến khi token hết hạn. Redis chạy độc lập ngoài Compose, gắn vào network `nimbus_default`; API container kết nối qua `REDIS_CONNECTION_STRING=redis:6379,abortConnect=false`.
-
-Đăng nhập tại `POST /api/auth/login`. Đăng xuất phiên hiện tại tại `POST /api/auth/logout` với bearer token. Database mới cần được cấp sẵn tài khoản có quyền quản lý để sử dụng các API quản trị.
-
-Dùng `GET/POST /api/users`, `PUT /api/users/{userId}/roles`, `GET/POST /api/roles` và `PUT /api/roles/{roleId}/permissions` để quản lý. Gắn quyền lên endpoint bằng `[RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]`. `All/All` chỉ hợp lệ theo cặp và được lưu thành `*:*`, cấp toàn quyền.
-
-## Event file qua RabbitMQ
-
-Mỗi file upload thành công (cả `/upload` và multipart `complete`) phát `file.uploaded`. Khi gọi `DELETE /api/files/{id}`, API vẫn xóa metadata/MinIO như hiện tại và phát thêm `file.deleted` để worker gỡ document khỏi LightRAG:
-
-```
-exchange  nimbus.files (topic) --[file.uploaded, file.deleted]--> queue nimbus.file-uploaded (quorum)
-                                                                    └─ lỗi --> nimbus.files.dlx --> nimbus.file-uploaded.dlq
+```sh
+docker run -d --name nimbus-redis --network nimbus_default --network-alias redis -v nimbus_redis_data:/data redis:7-alpine redis-server --appendonly yes --appendfsync everysec
 ```
 
-- **Outbox pattern**: event được ghi vào bảng `outbox_messages` cùng transaction với file, `OutboxPublisherService` đẩy lên RabbitMQ (publisher confirm, retry backoff). RabbitMQ chết thì upload vẫn thành công, event được gửi khi broker lên lại.
-- **At-least-once**: consumer phải idempotent theo `file_id` / `event_id` (`message_id` của AMQP = `event_id`). Upload và delete cùng queue để giữ thứ tự xử lý.
-- Tên exchange / routing key / queue khai báo bằng enum `RabbitExchange`, `RabbitRoutingKey`, `RabbitQueue` (`Nimbus.Domain/Constants/RabbitMq.cs`), không cấu hình trong appsettings. `IRabbitMqClient` nhận các tham số này, tự khai báo exchange (topic), queue (quorum), `{exchange}.dlx`, `{queue}.dlq` và binding khi dùng lần đầu. Consumer Python chỉ `queue_declare(passive=True)`.
-- Payload `file.uploaded` (snake_case): `event_id, event_type, occurred_at, file_id, file_name, extension, content_type, size, bucket, object_key, e_tag, ref_name, ref_key, upload_type`. Payload `file.deleted`: `event_id, event_type, occurred_at, file_id, file_name`.
-- Consumer Python (MinIO → Markdown → LightRAG) nằm ở project riêng `../NimbusRAG`.
-- RabbitMQ 4.x không tăng delivery-count khi `nack(requeue=True)` → đừng requeue vô hạn; retry trong worker rồi `nack(requeue=False)` để vào DLQ.
-- Management UI: http://localhost:15672 (admin/admin).
+Build và khởi động API, rồi kiểm tra trạng thái các service.
 
-## Cấu hình
+```sh
+docker compose up -d --build api
+docker compose ps
+```
 
-- `MinioSettings:Endpoint`: địa chỉ BE gọi MinIO. `PublicEndpoint`: địa chỉ client truy cập được, dùng để ký presigned URL (vd BE gọi `http://minio:9000`, client dùng `https://files.domain.com`).
-- `UploadSettings`: `MultipartThresholdMb` (mặc định 20), `PartSizeMb` (≥ 5), `MaxDirectUploadSizeMb`, `MaxMultipartUploadSizeMb`, `AllowedExtensions` (vd `[".pdf", ".png"]`).
-- Upload presigned từ browser: MinIO cần CORS cho phép `PUT` và expose header `ETag`.
+Mở [Swagger UI](http://localhost:5112/swagger) khi `ASPNETCORE_ENVIRONMENT=Development`. Có thể kiểm tra API đã sẵn sàng qua [endpoint cấu hình tải lên](http://localhost:5112/api/files/upload-config), endpoint này truy cập được công khai. Xem log startup bằng `docker compose logs -f api`.
+
+| Dịch vụ | Địa chỉ từ máy local |
+| --- | --- |
+| Nimbus API | `http://localhost:5112` |
+| PostgreSQL | `localhost:5432` |
+| MinIO | S3 API tại `localhost:9000`, console tại `localhost:9001` |
+| RabbitMQ | AMQP tại `localhost:5672`, console tại `localhost:15672` |
+
+## Sử dụng API
+
+### Tải tệp lên
+
+Gọi `GET /api/files/upload-config` để lấy ngưỡng multipart, kích thước mỗi phần, giới hạn tải lên và danh sách phần mở rộng được phép. Dùng `multipartThresholdBytes` để chọn luồng tải lên theo cấu hình hiện hành.
+
+| Luồng | Cách gửi tệp |
+| --- | --- |
+| Trực tiếp | Gửi một hoặc nhiều tệp tới `POST /api/files/upload` dưới dạng `multipart/form-data`, trường `Files`. |
+| Multipart qua API | Gửi từng phần tới Nimbus qua `PUT /api/files/multipart/{fileId}/parts/{partNumber}`, trường form `Chunk`. |
+| Multipart qua MinIO | Gọi `POST /api/files/multipart/{fileId}/presigned-urls`, rồi dùng `PUT` để gửi dữ liệu từng phần tới URL tương ứng. |
+
+Với cả hai luồng multipart, thực hiện các bước sau.
+
+1. Gửi `fileName`, `contentType` và `size` (byte) tới `POST /api/files/multipart/initiate` để nhận `fileId`, `partSize` và `totalParts` trong `metadata`.
+2. Chia tệp theo `partSize` của phiên, đánh số phần từ 1 và tải lên theo một trong hai cách ở trên. Gọi `GET /api/files/multipart/{fileId}/parts` để tiếp tục phiên bị gián đoạn.
+3. Gọi `POST /api/files/multipart/{fileId}/complete` với body `{}` để API dùng danh sách các phần hiện có trên MinIO. Có thể gửi thêm `parts` gồm các cặp `partNumber` và `eTag` để API đối chiếu. Dùng `DELETE /api/files/multipart/{fileId}` để hủy phiên đang tải.
+
+Khi dùng URL ký sẵn, `MinioSettings:PublicEndpoint` phải truy cập được từ client. Nếu client là trình duyệt, cấu hình CORS của MinIO để cho phép `PUT` và cho phép đọc header `ETag`.
+
+### Tra cứu, tải xuống và xóa
+
+| Thao tác | Endpoint |
+| --- | --- |
+| Tìm kiếm và phân trang | `GET /api/files` |
+| Xem metadata | `GET /api/files/{id}` |
+| Tìm tệp theo đối tượng liên kết | `GET /api/files/ref/{refName}/{refKey}` |
+| Cập nhật liên kết | `PUT /api/files/{id}/ref` |
+| Tải xuống qua API | `GET /api/files/{id}/download` |
+| Lấy URL tải xuống có thời hạn | `GET /api/files/{id}/download-url` |
+| Xóa tệp | `DELETE /api/files/{id}` |
+
+JSON trả dữ liệu qua trường `metadata`. Kết quả phân trang có thêm `totalCount` và `totalPage`. Xem các request mẫu trong [Nimbus.API.http](Nimbus.API/Nimbus.API.http).
+
+### Xác thực và phân quyền
+
+`POST /api/auth/login` cấp JWT. Gửi header `Authorization: Bearer <token>` khi gọi các endpoint được bảo vệ. `GET /api/auth/me` trả thông tin tài khoản hiện tại và `POST /api/auth/logout` thu hồi token của phiên. Redis lưu cache quyền và các token đã thu hồi.
+
+Các endpoint quản trị nằm dưới `/api/users` và `/api/roles`. Quyền được kiểm tra theo cặp chức năng và hành động, chẳng hạn `Files/Upload`. Môi trường mới cần có sẵn tài khoản được cấp quyền quản trị để sử dụng nhóm endpoint này.
+
+## Sự kiện tệp và NimbusRAG
+
+Khi tải tệp hoàn tất hoặc xóa tệp qua API, Nimbus lưu sự kiện vào bảng `outbox_messages` cùng giao dịch cập nhật metadata. `OutboxPublisherService` gửi sự kiện lên RabbitMQ trong nền và thử lại khi phát sinh lỗi publish.
+
+| Routing key | Khi nào phát | Công việc của NimbusRAG |
+| --- | --- | --- |
+| `file.uploaded` | Tải trực tiếp hoặc multipart hoàn tất | Đọc tệp từ MinIO, chuyển sang Markdown và gửi vào LightRAG. |
+| `file.deleted` | API ghi nhận thao tác xóa | Gỡ tài liệu tương ứng khỏi LightRAG. |
+
+Cả hai sự kiện đi qua exchange `nimbus.files` vào queue quorum `nimbus.file-uploaded`. Dead-letter exchange là `nimbus.files.dlx` và dead-letter queue là `nimbus.file-uploaded.dlq`. Payload dùng `snake_case`, với `event_id` trùng `message_id` của RabbitMQ. Cơ chế gửi là *at least once*, nên consumer phải xử lý được sự kiện trùng. Xem hợp đồng payload trong [Nimbus.Domain/Events](Nimbus.Domain/Events).
+
+## Phát triển
+
+| Project | Trách nhiệm |
+| --- | --- |
+| [Nimbus.API](Nimbus.API) | HTTP endpoint, xác thực, kiểm tra request và cấu hình startup. |
+| [Nimbus.Domain](Nimbus.Domain) | Entity, DTO, sự kiện, mã lỗi và interface repository. |
+| [Nimbus.Infrastructure](Nimbus.Infrastructure) | Service nghiệp vụ, EF Core, repository và tích hợp MinIO, RabbitMQ, Redis. |
+
+Để build ngoài Docker, cài .NET 11 SDK theo [`global.json`](global.json) và chạy từ thư mục gốc.
+
+```sh
+dotnet build Nimbus.slnx
+```
+
+API áp dụng migration khi `SqlSettings:AutoMigrate` được bật. MinIO bucket được khởi tạo khi API khởi động. Khi thay đổi schema, tạo migration bằng EF Core CLI.
+
+```sh
+dotnet ef migrations add <Name> -p Nimbus.Infrastructure -s Nimbus.API -o Data/Migrations
+```
+
+Xem [hướng dẫn chạy toàn bộ hệ thống](PROJECT_GUIDE.md), [hướng dẫn triển khai](DEPLOYMENT.md) và [quy ước đóng góp](CONTRIBUTING.md).
