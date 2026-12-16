@@ -15,25 +15,36 @@ public sealed class AuthorizationPermissionService(
     IConnectionMultiplexer redis,
     IOptions<AuthSettings> authOptions) : IAuthorizationPermissionService
 {
+    private const string CacheMarkerPrefix = "refresh:";
     private readonly IDatabase _database = redis.GetDatabase();
+    private readonly TimeSpan _cacheTtl = TimeSpan.FromMinutes(Math.Max(1, authOptions.Value.PermissionCacheMinutes));
 
     public async Task<IReadOnlyList<string>> GetPermissionsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var cacheKey = $"auth:permissions:{userId}";
-        var cached = await _database.StringGetAsync(cacheKey);
-        if (cached.HasValue)
-            return JsonSerializer.Deserialize<string[]>(cached.ToString()) ?? [];
+        var cacheKey = PermissionCacheKey(userId);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var cached = await _database.StringGetAsync(cacheKey);
+            if (cached.HasValue && !cached.ToString().StartsWith(CacheMarkerPrefix, StringComparison.Ordinal))
+                return JsonSerializer.Deserialize<string[]>(cached.ToString()) ?? [];
 
-        var permissions = await context.Set<UserRole>()
-            .Where(x => x.UserId == userId)
-            .SelectMany(x => x.Role.Permissions)
-            .Select(x => x.Function + ":" + x.Action)
-            .Distinct()
-            .ToArrayAsync(cancellationToken);
+            if (!cached.HasValue)
+            {
+                cached = NewCacheMarker();
+                if (!await _database.StringSetAsync(cacheKey, cached, _cacheTtl, when: When.NotExists))
+                    continue;
+            }
 
-        var cacheMinutes = Math.Max(1, authOptions.Value.PermissionCacheMinutes);
-        await _database.StringSetAsync(cacheKey, JsonSerializer.Serialize(permissions), TimeSpan.FromMinutes(cacheMinutes));
-        return permissions;
+            var permissions = await ReadPermissionsAsync(userId, cancellationToken);
+            var transaction = _database.CreateTransaction();
+            transaction.AddCondition(Condition.StringEqual(cacheKey, cached));
+            var write = transaction.StringSetAsync(cacheKey, JsonSerializer.Serialize(permissions), _cacheTtl);
+            if (await transaction.ExecuteAsync() && await write)
+                return permissions;
+        }
+
+        return await ReadPermissionsAsync(userId, cancellationToken);
     }
 
     public async Task<bool> HasPermissionAsync(Guid userId, PermissionFunction function, PermissionAction action, CancellationToken cancellationToken = default)
@@ -61,17 +72,28 @@ public sealed class AuthorizationPermissionService(
     public async Task InvalidateUserCacheAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await _database.KeyDeleteAsync($"auth:permissions:{userId}");
+        await _database.StringSetAsync(PermissionCacheKey(userId), NewCacheMarker(), _cacheTtl);
     }
 
     public async Task InvalidateRoleCacheAsync(Guid roleId, CancellationToken cancellationToken = default)
     {
         var userIds = await context.Set<UserRole>().Where(x => x.RoleId == roleId)
             .Select(x => x.UserId).Distinct().ToArrayAsync(cancellationToken);
-        if (userIds.Length == 0) return;
-        var keys = userIds.Select(id => (RedisKey)$"auth:permissions:{id}").ToArray();
-        await _database.KeyDeleteAsync(keys);
+        var marker = NewCacheMarker();
+        await Task.WhenAll(userIds.Select(id => _database.StringSetAsync(PermissionCacheKey(id), marker, _cacheTtl)));
     }
+
+    private Task<string[]> ReadPermissionsAsync(Guid userId, CancellationToken cancellationToken)
+        => context.Set<UserRole>()
+            .Where(x => x.UserId == userId && x.User.IsActive)
+            .SelectMany(x => x.Role.Permissions)
+            .Select(x => x.Function + ":" + x.Action)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
+
+    private static RedisKey PermissionCacheKey(Guid userId) => $"auth:permissions:v2:{userId}";
+
+    private static RedisValue NewCacheMarker() => $"{CacheMarkerPrefix}{Guid.NewGuid():N}";
 
     public static string ToStoredName<TEnum>(TEnum value) where TEnum : struct, Enum
         => value.ToString() == "All" ? "*" : value.ToString();
