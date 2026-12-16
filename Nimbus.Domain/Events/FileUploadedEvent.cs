@@ -1,10 +1,5 @@
 namespace Nimbus.Domain.Events;
 
-/// <summary>
-/// Message gửi qua RabbitMQ khi 1 file upload thành công (cả upload thường và multipart).
-/// Serialize dạng snake_case để consumer Python dùng trực tiếp.
-/// Consumer tải file từ MinIO bằng <see cref="Bucket"/> + <see cref="ObjectKey"/>.
-/// </summary>
 public record FileUploadedEvent(
     Guid EventId,
     string EventType,

@@ -1,4 +1,3 @@
-# ---- build ----
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY global.json Nimbus.slnx ./
@@ -9,7 +8,6 @@ RUN dotnet restore Nimbus.API/Nimbus.API.csproj
 COPY . .
 RUN dotnet publish Nimbus.API/Nimbus.API.csproj -c Release -o /app --no-restore
 
-# ---- runtime ----
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /app .

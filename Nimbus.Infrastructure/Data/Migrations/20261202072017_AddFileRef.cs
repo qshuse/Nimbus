@@ -4,10 +4,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Nimbus.Infrastructure.Data.Migrations;
 
-/// <inheritdoc />
 public partial class _20261202072017_AddFileRef : Migration
 {
-    /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.AddColumn<string>(
@@ -30,7 +28,6 @@ public partial class _20261202072017_AddFileRef : Migration
             columns: new[] { "RefName", "RefKey" });
     }
 
-    /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropIndex(

@@ -11,11 +11,6 @@ using Nimbus.Domain.Settings;
 
 namespace Nimbus.Infrastructure.Storage;
 
-/// <summary>
-/// Implementation trên MinIO qua S3 API (AWSSDK.S3).
-/// Dùng 2 client: <c>_client</c> gọi MinIO thật (endpoint nội bộ),
-/// <c>_presigner</c> chỉ để ký URL với endpoint public (ký offline, không gọi mạng).
-/// </summary>
 public sealed class MinioObjectStorage : IObjectStorage, IDisposable
 {
     private readonly IAmazonS3 _client;
@@ -40,8 +35,7 @@ public sealed class MinioObjectStorage : IObjectStorage, IDisposable
     {
         ServiceURL = endpoint,
         AuthenticationRegion = region,
-        ForcePathStyle = true, // MinIO dùng path-style: http://host:9000/bucket/key
-        // SDK v4 mặc định gửi CRC checksum cho mọi request; chỉ bật khi bắt buộc để tương thích MinIO
+        ForcePathStyle = true,
         RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
         ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
     };
@@ -65,7 +59,6 @@ public sealed class MinioObjectStorage : IObjectStorage, IDisposable
     public Task<StorageObjectInfo> UploadAsync(string bucket, string key, Stream content, string contentType, CancellationToken ct = default)
         => ExecuteAsync(async () =>
         {
-            // TransferUtility tự dùng multipart upload khi file > 16 MB, upload song song các part
             using var transfer = new TransferUtility(_client);
             await transfer.UploadAsync(new TransferUtilityUploadRequest
             {
@@ -189,7 +182,6 @@ public sealed class MinioObjectStorage : IObjectStorage, IDisposable
     public Task AbortMultipartUploadAsync(string bucket, string key, string uploadId, CancellationToken ct = default)
         => ExecuteAsync(() => _client.AbortMultipartUploadAsync(bucket, key, uploadId, ct));
 
-    /// <summary>Chuyển lỗi S3 thành AppException theo chuẩn ReturnCodes.</summary>
     private async Task<T> ExecuteAsync<T>(Func<Task<T>> action)
     {
         try

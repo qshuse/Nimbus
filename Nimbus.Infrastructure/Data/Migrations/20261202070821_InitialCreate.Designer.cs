@@ -15,7 +15,6 @@ namespace Nimbus.Infrastructure.Data.Migrations;
 [Migration("20261202070821_InitialCreate")]
 partial class _20261202070821_InitialCreate
 {
-    /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618

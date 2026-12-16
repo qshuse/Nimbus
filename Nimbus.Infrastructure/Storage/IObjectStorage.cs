@@ -1,11 +1,9 @@
 namespace Nimbus.Infrastructure.Storage;
 
-/// <summary>Abstraction cho object storage (MinIO / S3-compatible).</summary>
 public interface IObjectStorage
 {
     Task EnsureBucketExistsAsync(string bucket, CancellationToken ct = default);
 
-    /// <summary>Upload một stream. File lớn được SDK tự chia multipart.</summary>
     Task<StorageObjectInfo> UploadAsync(string bucket, string key, Stream content, string contentType, CancellationToken ct = default);
 
     Task<StorageObjectInfo> GetInfoAsync(string bucket, string key, CancellationToken ct = default);
@@ -13,7 +11,6 @@ public interface IObjectStorage
     Task DeleteAsync(string bucket, string key, CancellationToken ct = default);
     Task<string> GetPresignedDownloadUrlAsync(string bucket, string key, string downloadFileName, TimeSpan expiry);
 
-    // ---- S3 multipart upload ----
     Task<string> InitiateMultipartUploadAsync(string bucket, string key, string contentType, CancellationToken ct = default);
     Task<string> UploadPartAsync(string bucket, string key, string uploadId, int partNumber, Stream content, long size, CancellationToken ct = default);
     Task<string> GetPresignedUploadPartUrlAsync(string bucket, string key, string uploadId, int partNumber, TimeSpan expiry);

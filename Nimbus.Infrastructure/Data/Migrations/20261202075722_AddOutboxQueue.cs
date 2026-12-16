@@ -4,10 +4,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Nimbus.Infrastructure.Data.Migrations;
 
-/// <inheritdoc />
 public partial class _20261202075722_AddOutboxQueue : Migration
 {
-    /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.AddColumn<string>(
@@ -18,7 +16,6 @@ public partial class _20261202075722_AddOutboxQueue : Migration
             nullable: true);
     }
 
-    /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropColumn(

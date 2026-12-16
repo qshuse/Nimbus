@@ -15,7 +15,6 @@ namespace Nimbus.Infrastructure.Data.Migrations;
 [Migration("20261204163115_AddRbacAuthentication")]
 partial class _20261204163115_AddRbacAuthentication
 {
-    /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618

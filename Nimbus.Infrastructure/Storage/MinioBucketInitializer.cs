@@ -5,10 +5,6 @@ using Nimbus.Domain.Settings;
 
 namespace Nimbus.Infrastructure.Storage;
 
-/// <summary>
-/// Tạo bucket khi app khởi động nếu chưa có. Chạy nền và retry cho tới khi MinIO sẵn sàng,
-/// nên không chặn app khởi động (vd: container API lên trước MinIO).
-/// </summary>
 public sealed class MinioBucketInitializer(
     IObjectStorage storage,
     IOptions<MinioSettings> options,

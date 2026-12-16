@@ -19,7 +19,6 @@ public class GlobalExceptionHandler : IExceptionHandler
         Exception exception,
         CancellationToken cancellationToken)
     {
-        // Client tự huỷ request (vd: đóng tab khi đang upload) -> không cần trả lỗi
         if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
         {
             _logger.LogInformation("Request {Path} was cancelled by the client", httpContext.Request.Path);
@@ -44,7 +43,6 @@ public class GlobalExceptionHandler : IExceptionHandler
                 await httpContext.Response.WriteApiErrorAsync(returnCode, appException.Unit, cancellationToken: cancellationToken);
                 break;
 
-            // Vượt Kestrel MaxRequestBodySize / FormOptions.MultipartBodyLengthLimit
             case BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge }:
             case InvalidDataException when exception.Message.Contains("length limit", StringComparison.OrdinalIgnoreCase):
                 _logger.LogWarning("Request body too large: {Message}", exception.Message);

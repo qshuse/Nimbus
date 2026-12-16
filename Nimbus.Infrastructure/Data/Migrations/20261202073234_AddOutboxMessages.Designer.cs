@@ -15,7 +15,6 @@ namespace Nimbus.Infrastructure.Data.Migrations;
 [Migration("20261202073234_AddOutboxMessages")]
 partial class _20261202073234_AddOutboxMessages
 {
-    /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
