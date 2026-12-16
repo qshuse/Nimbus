@@ -5,6 +5,7 @@ using Nimbus.Domain.Repositories.Interfaces;
 using Nimbus.Domain.Settings;
 using Nimbus.Infrastructure.Data;
 using Nimbus.Infrastructure.Messaging;
+using Nimbus.Infrastructure.Rag;
 using Nimbus.Infrastructure.Repositories;
 using Nimbus.Infrastructure.Services;
 using Nimbus.Infrastructure.Services.Interfaces;
@@ -30,6 +31,7 @@ public static class ServiceCollectionExtensions
         services.Configure<MinioSettings>(configuration.GetSection(nameof(MinioSettings)));
         services.Configure<UploadSettings>(configuration.GetSection(nameof(UploadSettings)));
         services.Configure<AuthSettings>(configuration.GetSection(nameof(AuthSettings)));
+        services.Configure<LightRagSettings>(configuration.GetSection(nameof(LightRagSettings)));
 
         var sqlSettings = configuration.GetSection(nameof(SqlSettings)).Get<SqlSettings>() ?? new SqlSettings();
         services.AddDbContext<ApplicationDbContext>(options => options.UseNpgsql(sqlSettings.ConnectionString));
@@ -97,13 +99,19 @@ public static class ServiceCollectionExtensions
             });
         }
 
-        // MinIO
         services.AddSingleton<IObjectStorage, MinioObjectStorage>();
         services.AddHostedService<MinioBucketInitializer>();
 
-        // RabbitMQ: 1 client dùng chung (publish + consume); exchange/queue lấy từ enum, tự khai báo khi dùng
+        var lightRagSettings = configuration.GetSection(nameof(LightRagSettings)).Get<LightRagSettings>() ?? new LightRagSettings();
+        services.AddHttpClient<ILightRagClient, LightRagClient>(client =>
+        {
+            client.BaseAddress = new Uri(lightRagSettings.BaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(lightRagSettings.TimeoutSeconds);
+            if (!string.IsNullOrWhiteSpace(lightRagSettings.ApiKey))
+                client.DefaultRequestHeaders.Add("X-API-Key", lightRagSettings.ApiKey);
+        });
+
         services.AddSingleton<IRabbitMqClient, RabbitMqClient>();
-        // Event được ghi vào outbox, OutboxPublisherService đẩy lên broker qua IRabbitMqClient
         services.AddHostedService<OutboxPublisherService>();
 
         services.AddScoped(typeof(IBaseRepository<,>), typeof(BaseRepository<,>));
@@ -112,6 +120,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IServiceManager, ServiceManager>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IChatService, ChatService>();
         services.AddScoped<IAuthorizationPermissionService, AuthorizationPermissionService>();
         services.AddScoped<IPasswordHasher<ApplicationUser>, PasswordHasher<ApplicationUser>>();
 

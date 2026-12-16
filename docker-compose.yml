@@ -1,11 +1,7 @@
-# Nimbus: PostgreSQL + MinIO + API, tự khởi động lại khi máy/Docker restart.
-#   docker compose up -d --build
 name: nimbus
 
 services:
   postgres:
-    # PostgreSQL 17 + pgvector (LightRAG lưu vector, KV, graph, doc status vào DB "lightrag")
-    # Bản trixie: cùng glibc 2.41 với postgres:17 đã tạo data -> không lệch collation
     image: pgvector/pgvector:pg17-trixie
     container_name: nimbus-postgres
     restart: unless-stopped
@@ -17,7 +13,6 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # Chỉ chạy khi volume còn trống (lần khởi tạo đầu tiên)
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
@@ -26,7 +21,6 @@ services:
       retries: 20
 
   minio:
-    # minio/minio đã ngừng phát hành trên Docker Hub; Chainguard build từ source MinIO
     image: cgr.dev/chainguard/minio:latest
     container_name: nimbus-minio
     restart: unless-stopped
@@ -34,11 +28,10 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the env file}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the env file}
-      # Cho phép browser PUT part qua presigned URL
       MINIO_API_CORS_ALLOW_ORIGIN: "*"
     ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # Web console
+      - "9000:9000"
+      - "9001:9001"
     volumes:
       - miniodata:/data
 
@@ -46,13 +39,13 @@ services:
     image: rabbitmq:4-management
     container_name: nimbus-rabbitmq
     restart: unless-stopped
-    hostname: nimbus-rabbitmq   # giữ cố định để không mất dữ liệu khi recreate container
+    hostname: nimbus-rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in the env file}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in the env file}
     ports:
-      - "5672:5672"     # AMQP
-      - "15672:15672"   # Management UI
+      - "5672:5672"
+      - "15672:15672"
     volumes:
       - rabbitmqdata:/var/lib/rabbitmq
     healthcheck:
@@ -87,6 +80,9 @@ services:
       RabbitMqSettings__UserName: ${RABBITMQ_USER:?Set RABBITMQ_USER in the env file}
       RabbitMqSettings__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in the env file}
       RabbitMqSettings__VirtualHost: ${RABBITMQ_VHOST:-/}
+      LightRagSettings__BaseUrl: ${LIGHTRAG_URL:-http://nimbus-rag-lightrag:9621}
+      LightRagSettings__ApiKey: ${LIGHTRAG_API_KEY:-}
+      LightRagSettings__HistoryMessages: ${LIGHTRAG_HISTORY_MESSAGES:-6}
     ports:
       - "5112:8080"
 

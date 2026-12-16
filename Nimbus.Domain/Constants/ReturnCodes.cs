@@ -17,7 +17,6 @@ public static class ReturnCodes
     public static readonly ReturnCode InvalidCredentials = new(401, "ERR_INVALID_CREDENTIALS", "Invalid username or password");
     public static readonly ReturnCode TokenExpired = new(401, "ERR_TOKEN_EXPIRED", "Token has expired");
 
-    // ---- File upload ----
     public static readonly ReturnCode FileNotFound = new(404, "ERR_FILE_NOT_FOUND", "File not found");
     public static readonly ReturnCode FileEmpty = new(400, "ERR_FILE_EMPTY", "File is empty");
     public static readonly ReturnCode FileTooLarge = new(413, "ERR_FILE_TOO_LARGE", "File exceeds the allowed size");
@@ -26,6 +25,8 @@ public static class ReturnCodes
     public static readonly ReturnCode InvalidPart = new(400, "ERR_INVALID_PART", "Invalid upload part");
     public static readonly ReturnCode UploadSessionNotFound = new(404, "ERR_UPLOAD_SESSION_NOT_FOUND", "Multipart upload session not found or expired");
     public static readonly ReturnCode StorageError = new(502, "ERR_STORAGE", "Object storage error");
+    public static readonly ReturnCode ChatNotFound = new(404, "ERR_CHAT_NOT_FOUND", "Conversation not found");
+    public static readonly ReturnCode RagUnavailable = new(502, "ERR_RAG", "Knowledge service error");
 
     public static ReturnCode FromHttpStatus(int statusCode) => statusCode switch
     {
