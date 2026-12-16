@@ -8,3 +8,6 @@ appsettings.*.local.json
 .env
 .env.*
 !.env.example
+
+# Local Docker setup (gateway, tunnel)
+docker/
