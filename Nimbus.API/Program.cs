@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FluentValidation;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
@@ -11,9 +12,8 @@ using Nimbus.Infrastructure.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ---- Giới hạn kích thước request cho upload ----
 var uploadSettings = builder.Configuration.GetSection(nameof(UploadSettings)).Get<UploadSettings>() ?? new UploadSettings();
-var maxRequestBodyBytes = Math.Max(uploadSettings.MaxDirectUploadBytes, uploadSettings.PartSizeBytes) + 1024 * 1024; // + 1MB cho form boundary
+var maxRequestBodyBytes = Math.Max(uploadSettings.MaxDirectUploadBytes, uploadSettings.PartSizeBytes) + 1024 * 1024;
 
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = maxRequestBodyBytes);
 builder.Services.Configure<FormOptions>(options =>
@@ -23,13 +23,19 @@ builder.Services.Configure<FormOptions>(options =>
 });
 
 builder.Services
-    .AddControllers(options => options.Filters.Add<ModelStateValidationFilter>())
+    .AddControllers(options =>
+    {
+        options.Filters.Add<ModelStateValidationFilter>(order: 0);
+        options.Filters.Add<FluentValidationFilter>(order: 1);
+    })
     .ConfigureApiBehaviorOptions(options =>
     {
         options.SuppressModelStateInvalidFilter = true;
         options.SuppressMapClientErrors = true;
     })
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+builder.Services.AddValidatorsFromAssemblyContaining<Program>(ServiceLifetime.Singleton);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
