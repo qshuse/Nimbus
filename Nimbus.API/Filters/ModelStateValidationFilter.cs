@@ -16,7 +16,6 @@ public class ModelStateValidationFilter : IActionFilter
             .Where(x => x.Value is { Errors.Count: > 0 })
             .ToList();
 
-        // Model binding nuốt lỗi đọc form khi body vượt Kestrel/FormOptions limit -> trả 413 thay vì 400
         if (invalidEntries.SelectMany(x => x.Value!.Errors).Any(IsBodyTooLarge))
         {
             var tooLarge = new ErrorDetail(ReturnCodes.FileTooLarge.ErrorCode, ReturnCodes.FileTooLarge.Message);

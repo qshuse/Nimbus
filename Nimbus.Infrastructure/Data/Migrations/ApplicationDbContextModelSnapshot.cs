@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204163115_AddRbacAuthentication";
+    public override string LastMigrationId => "20261216140330_AddChatHistory";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -100,6 +100,102 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("ApplicationUser");
+            });
+
+        modelBuilder.Entity("Nimbus.Domain.Entities.ChatConversation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("CreatedBy")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime>("LastMessageAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("UpdatedBy")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "LastMessageAt");
+
+                b.ToTable("chat_conversations");
+            });
+
+        modelBuilder.Entity("Nimbus.Domain.Entities.ChatMessage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Content")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<Guid>("ConversationId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("CreatedBy")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Mode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("References")
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("UpdatedBy")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ConversationId", "CreatedAt");
+
+                b.ToTable("chat_messages");
             });
 
         modelBuilder.Entity("Nimbus.Domain.Entities.FileObject", b =>
@@ -351,6 +447,26 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UserRole");
             });
 
+        modelBuilder.Entity("Nimbus.Domain.Entities.ChatConversation", b =>
+            {
+                b.HasOne("Nimbus.Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Nimbus.Domain.Entities.ChatMessage", b =>
+            {
+                b.HasOne("Nimbus.Domain.Entities.ChatConversation", "Conversation")
+                    .WithMany("Messages")
+                    .HasForeignKey("ConversationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Conversation");
+            });
+
         modelBuilder.Entity("Nimbus.Domain.Entities.RolePermission", b =>
             {
                 b.HasOne("Nimbus.Domain.Entities.ApplicationRole", "Role")
@@ -391,6 +507,11 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Nimbus.Domain.Entities.ApplicationUser", b =>
             {
                 b.Navigation("UserRoles");
+            });
+
+        modelBuilder.Entity("Nimbus.Domain.Entities.ChatConversation", b =>
+            {
+                b.Navigation("Messages");
             });
 #pragma warning restore 612, 618
     }

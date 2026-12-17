@@ -5,10 +5,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Nimbus.Infrastructure.Data.Migrations;
 
-/// <inheritdoc />
 public partial class _20261202073234_AddOutboxMessages : Migration
 {
-    /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.CreateTable(
@@ -47,7 +45,6 @@ public partial class _20261202073234_AddOutboxMessages : Migration
             column: "ProcessedAt");
     }
 
-    /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropTable(

@@ -41,7 +41,6 @@ public sealed class UsersController(IUserService userService) : ControllerBase
         var catalog = functions
             .SelectMany(function => actions.Select(action => new PermissionCatalogItemDto(
                 $"{function}:{action}", function, action)))
-            .Append(new PermissionCatalogItemDto("*:*", PermissionFunction.All, PermissionAction.All))
             .ToArray();
         return Ok(ApiResponse<IReadOnlyList<PermissionCatalogItemDto>>.Success(catalog));
     }

@@ -16,7 +16,7 @@ namespace Nimbus.Infrastructure.Services;
 
 public class FileObjectService : IFileObjectService
 {
-    private const long MinPartSize = 5L * 1024 * 1024; // giới hạn S3/MinIO
+    private const long MinPartSize = 5L * 1024 * 1024;
     private const int MaxParts = 10_000;
     private const string DefaultContentType = "application/octet-stream";
     private static readonly FileExtensionContentTypeProvider ContentTypeProvider = new();
@@ -80,13 +80,11 @@ public class FileObjectService : IFileObjectService
         try
         {
             await _repositoryManager.FileObject.AddAsync(file, ct);
-            // Ghi event vào outbox cùng transaction -> không bao giờ có file Completed mà thiếu event
             await _repositoryManager.OutboxMessage.AddAsync(IntegrationEvents.FileUploaded(file), ct);
             await _repositoryManager.SaveChangesAsync(ct);
         }
         catch
         {
-            // Lưu DB lỗi -> dọn object trên MinIO để không bị rác
             await TryAsync(() => _storage.DeleteAsync(file.BucketName, file.ObjectKey, CancellationToken.None),
                 "cleanup object {Key}", file.ObjectKey);
             throw;
@@ -172,7 +170,6 @@ public class FileObjectService : IFileObjectService
     {
         var file = await GetUploadingFileAsync(fileId, ct);
 
-        // Luôn đối chiếu với danh sách part thực tế trên MinIO (đúng cho cả 2 flow: qua BE hoặc presigned URL)
         var uploaded = (await _storage.ListPartsAsync(file.BucketName, file.ObjectKey, file.UploadId!, ct))
             .ToDictionary(p => p.PartNumber);
 
@@ -218,7 +215,6 @@ public class FileObjectService : IFileObjectService
         }
         catch (AppException ex) when (ex.ErrorCode == ReturnCodes.UploadSessionNotFound.ErrorCode)
         {
-            // Session đã hết hạn / đã bị huỷ trên MinIO -> vẫn đánh dấu Aborted
         }
 
         file.Status = FileStatus.Aborted;
@@ -275,9 +271,7 @@ public class FileObjectService : IFileObjectService
     {
         var file = await GetFileAsync(id, ct);
 
-        // Soft delete metadata (theo convention BaseEntity.IsDeleted), xoá object thật trên MinIO
         file.IsDeleted = true;
-        // Ghi sự kiện cùng transaction với metadata để không mất yêu cầu gỡ document khỏi LightRAG.
         await _repositoryManager.OutboxMessage.AddAsync(IntegrationEvents.FileDeleted(file), ct);
         await _repositoryManager.SaveChangesAsync(ct);
 
@@ -293,7 +287,6 @@ public class FileObjectService : IFileObjectService
 
     #region Helpers
 
-    /// <summary>Trim, rỗng -> null; RefName và RefKey phải đi cùng nhau.</summary>
     private static (string? RefName, string? RefKey) NormalizeRef(FileRef? fileRef)
     {
         var name = string.IsNullOrWhiteSpace(fileRef?.RefName) ? null : fileRef.RefName.Trim();
@@ -310,7 +303,7 @@ public class FileObjectService : IFileObjectService
     {
         var (refName, refKey) = NormalizeRef(fileRef);
 
-        fileName = Path.GetFileName(fileName.Trim()); // bỏ path client gửi kèm (vd: C:\fakepath\a.pdf)
+        fileName = Path.GetFileName(fileName.Trim());
         if (string.IsNullOrWhiteSpace(fileName))
             throw new AppException(ReturnCodes.BadRequest, "fileName", "File name is required.");
 
@@ -347,7 +340,6 @@ public class FileObjectService : IFileObjectService
         var partSize = Math.Max(_uploadSettings.PartSizeBytes, MinPartSize);
         if ((fileSize + partSize - 1) / partSize > MaxParts)
         {
-            // Tăng part size (làm tròn lên MB) để không vượt quá 10.000 part
             const long mb = 1024 * 1024;
             partSize = ((fileSize + MaxParts - 1) / MaxParts + mb - 1) / mb * mb;
         }

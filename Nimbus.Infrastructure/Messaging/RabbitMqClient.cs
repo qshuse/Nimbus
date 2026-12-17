@@ -10,18 +10,8 @@ using RabbitMQ.Client.Events;
 
 namespace Nimbus.Infrastructure.Messaging;
 
-/// <summary>
-/// Implementation <see cref="IRabbitMqClient"/> (singleton):
-/// <list type="bullet">
-/// <item>1 connection dùng chung, mở lazy, tự recovery (connection + topology + consumer) khi mất kết nối.</item>
-/// <item>1 channel publish có publisher confirm, dùng tuần tự qua lock (channel không thread-safe khi publish đồng thời).</item>
-/// <item>Mỗi subscription có channel riêng.</item>
-/// <item>Topology khai báo theo tham số khi dùng lần đầu, cache theo connection.</item>
-/// </list>
-/// </summary>
 public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
 {
-    /// <summary>JSON snake_case, enum dạng string – thống nhất với consumer Python.</summary>
     public static readonly JsonSerializerOptions DefaultJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -79,7 +69,7 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
 
             if (_connection is not null) await SafeDisposeAsync(_connection);
             _connection = await _factory.CreateConnectionAsync(ct);
-            _declared.Clear(); // connection mới -> khai báo lại topology khi dùng
+            _declared.Clear();
             _logger.LogInformation("Connected to RabbitMQ {Host}:{Port}{VHost}", _settings.HostName, _settings.Port, _settings.VirtualHost);
             return _connection;
         }
@@ -128,10 +118,6 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
 
     #region Topology
 
-    /// <summary>
-    /// exchange (topic) --routingKey--> queue (quorum, x-delivery-limit)
-    ///   --dead-letter--> "{exchange}.dlx" (direct) --routingKey--> "{queue}.dlq"
-    /// </summary>
     public async Task EnsureQueueAsync(string exchange, string queue, string routingKey, CancellationToken cancellationToken = default)
     {
         var key = $"{exchange}|{queue}|{routingKey}";
@@ -146,8 +132,6 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
             await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
             var dlx = RabbitMqNames.DeadLetterExchange(exchange);
             var dlq = RabbitMqNames.DeadLetterQueue(queue);
-            // Queue upload hiện nhận cả event delete; cố định dead-letter key để queue
-            // có cùng arguments bất kể routing key nào được publish trước.
             var deadLetterRoutingKey = queue == RabbitQueue.FileUploaded.ToName()
                 ? RabbitRoutingKey.FileUploaded.ToName()
                 : routingKey;
@@ -230,14 +214,11 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
                 Headers = properties.Headers,
             };
 
-            // mandatory: không route được vào queue nào -> throw thay vì mất message.
-            // Channel bật publisher confirm tracking -> await tới khi broker ack (nack/return -> exception).
             await channel.BasicPublishAsync(exchange, routingKey, mandatory: true, basicProperties: basicProperties,
                 body: body, cancellationToken: cancellationToken);
         }
         catch
         {
-            // Channel có thể đã hỏng -> tạo lại ở lần publish sau
             if (_publishChannel is not null) await SafeDisposeAsync(_publishChannel);
             _publishChannel = null;
             throw;
@@ -248,7 +229,6 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
         }
     }
 
-    /// <summary>Gọi trong <see cref="_publishLock"/>.</summary>
     private async Task<IChannel> GetPublishChannelAsync(CancellationToken ct)
     {
         if (_publishChannel is { IsOpen: true }) return _publishChannel;
@@ -327,7 +307,6 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
         ConsumeOptions options,
         CancellationToken ct)
     {
-        // Body chỉ hợp lệ trong lúc xử lý event -> copy ra
         var message = new RabbitMqMessage(
             args.Exchange,
             args.RoutingKey,
@@ -347,13 +326,11 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // Đang dừng subscription -> trả message về queue cho lần sau
                 await TryNackAsync(channel, args.DeliveryTag, requeue: true);
                 return;
             }
             catch (Exception ex) when (ex is JsonException or InvalidDataException)
             {
-                // Message sai định dạng: retry vô ích
                 _logger.LogError(ex, "Invalid message {MessageId} from {Queue}", message.MessageId, queue);
                 break;
             }
@@ -374,7 +351,6 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
             }
         }
 
-        // Dead-letter (KHÔNG requeue: RabbitMQ 4.x không tăng delivery-count khi requeue => lặp vô hạn)
         _logger.LogError("Message {MessageId} from {Queue} moved to {Dlq}", message.MessageId, queue, RabbitMqNames.DeadLetterQueue(queue));
         await TryNackAsync(channel, args.DeliveryTag, requeue: false);
     }
@@ -403,7 +379,7 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
             if (ConsumerTag is not null && channel.IsOpen)
             {
                 try { await channel.BasicCancelAsync(ConsumerTag); }
-                catch { /* channel có thể đã đóng */ }
+                catch {   }
             }
             await SafeDisposeAsync(channel);
             _cts.Dispose();
@@ -416,7 +392,7 @@ public sealed class RabbitMqClient : IRabbitMqClient, IAsyncDisposable
     private static async Task SafeDisposeAsync(IAsyncDisposable disposable)
     {
         try { await disposable.DisposeAsync(); }
-        catch { /* ignore */ }
+        catch {   }
     }
 
     public async ValueTask DisposeAsync()

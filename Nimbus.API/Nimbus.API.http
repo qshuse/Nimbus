@@ -1,6 +1,6 @@
 @host = http://localhost:5112
 
-### Upload 1 hoặc nhiều file (multipart/form-data, field "Files")
+###
 POST {{host}}/api/files/upload
 Content-Type: multipart/form-data; boundary=boundary
 
@@ -16,26 +16,53 @@ Content-Type: text/plain
 Hi again!
 --boundary--
 
-### Danh sách file
+###
 GET {{host}}/api/files?pageNumber=1&pageSize=20
 
-### Khởi tạo multipart upload (file 25 MB -> 3 part với partSize 10 MB)
+###
 POST {{host}}/api/files/multipart/initiate
 Content-Type: application/json
 
 { "fileName": "video.mp4", "contentType": "video/mp4", "size": 26214400 }
 
-### Lấy presigned URL cho tất cả part
+###
 POST {{host}}/api/files/multipart/{{fileId}}/presigned-urls
 Content-Type: application/json
 
 {}
 
-### Danh sách part đã upload
+###
 GET {{host}}/api/files/multipart/{{fileId}}/parts
 
-### Complete
+###
 POST {{host}}/api/files/multipart/{{fileId}}/complete
 Content-Type: application/json
 
 {}
+
+###
+GET {{host}}/api/chats?pageNumber=1&pageSize=20
+
+###
+POST {{host}}/api/chats
+Content-Type: application/json
+
+{}
+
+###
+GET {{host}}/api/chats/{{conversationId}}/messages?pageSize=50
+
+###
+POST {{host}}/api/chats/{{conversationId}}/messages/stream
+Content-Type: application/json
+
+{ "query": "Tóm tắt các tài liệu đã tải lên", "mode": "mix" }
+
+###
+PUT {{host}}/api/chats/{{conversationId}}
+Content-Type: application/json
+
+{ "title": "Tài liệu quý 4" }
+
+###
+DELETE {{host}}/api/chats/{{conversationId}}

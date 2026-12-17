@@ -8,10 +8,6 @@ using Nimbus.Domain.Settings;
 
 namespace Nimbus.Infrastructure.Messaging;
 
-/// <summary>
-/// Đọc bảng outbox_messages và publish lên RabbitMQ (at-least-once).
-/// Lỗi thì retry với exponential backoff (tối đa 5 phút / lần).
-/// </summary>
 public sealed class OutboxPublisherService(
     IServiceScopeFactory scopeFactory,
     IRabbitMqClient rabbitMqClient,
@@ -43,7 +39,6 @@ public sealed class OutboxPublisherService(
                 logger.LogError(ex, "Outbox publisher loop failed");
             }
 
-            // Còn nhiều message thì chạy tiếp ngay, không thì chờ
             if (published < _settings.OutboxBatchSize)
             {
                 try { await Task.Delay(interval, stoppingToken); }
@@ -88,7 +83,6 @@ public sealed class OutboxPublisherService(
                     logger.LogWarning("Publish {MessageId} failed (attempt {Attempts}): {Error}. Retry at {NextAttemptAt:O}",
                         message.Id, message.Attempts, ex.Message, message.NextAttemptAt);
 
-                // Broker lỗi thì các message sau cũng sẽ lỗi -> dừng batch này
                 break;
             }
         }

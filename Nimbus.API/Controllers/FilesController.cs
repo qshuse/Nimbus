@@ -10,21 +10,12 @@ using Nimbus.Domain.Enums;
 
 namespace Nimbus.API.Controllers;
 
-/// <summary>
-/// Upload / download file với MinIO.
-/// <para>• File nhỏ (≤ UploadSettings.MaxDirectUploadSizeMb): <c>POST /api/files/upload</c> (multipart/form-data).</para>
-/// <para>• File lớn: chunked upload qua S3 multipart upload:
-/// initiate → upload từng part (qua BE hoặc presigned URL trực tiếp lên MinIO) → complete.</para>
-/// </summary>
 public class FilesController : BaseController
 {
     public FilesController(IServiceManager serviceManager) : base(serviceManager)
     {
     }
 
-    /// <summary>
-    /// Cấu hình upload cho FE: file &gt; multipartThresholdBytes thì dùng multipart, ngược lại dùng /upload.
-    /// </summary>
     [HttpGet("upload-config")]
     [ProducesResponseType<ApiResponse<UploadConfigDto>>(StatusCodes.Status200OK)]
     public IActionResult GetUploadConfig()
@@ -32,7 +23,6 @@ public class FilesController : BaseController
 
     #region Direct upload (multipart/form-data)
 
-    /// <summary>Upload 1 hoặc nhiều file trong 1 request (field <c>Files</c>).</summary>
     [HttpPost("upload")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [Consumes("multipart/form-data")]
@@ -55,7 +45,6 @@ public class FilesController : BaseController
 
     #region Chunked upload (S3 multipart upload)
 
-    /// <summary>Bước 1: khởi tạo multipart upload, nhận về fileId, partSize và totalParts.</summary>
     [HttpPost("multipart/initiate")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [ProducesResponseType<ApiResponse<MultipartUploadSessionDto>>(StatusCodes.Status201Created)]
@@ -66,10 +55,6 @@ public class FilesController : BaseController
             ApiResponse<MultipartUploadSessionDto>.Success(result, StatusCodes.Status201Created));
     }
 
-    /// <summary>
-    /// Bước 2 (cách A): upload 1 chunk qua BE bằng multipart/form-data.
-    /// Mọi part phải đúng bằng partSize, trừ part cuối.
-    /// </summary>
     [HttpPut("multipart/{fileId:guid}/parts/{partNumber:int}")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [Consumes("multipart/form-data")]
@@ -81,10 +66,6 @@ public class FilesController : BaseController
         return Ok(ApiResponse<UploadedPartDto>.Success(result));
     }
 
-    /// <summary>
-    /// Bước 2 (cách B): lấy presigned URL để client PUT chunk thẳng lên MinIO (không qua BE).
-    /// Bỏ trống partNumbers để lấy URL cho tất cả part.
-    /// </summary>
     [HttpPost("multipart/{fileId:guid}/presigned-urls")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [ProducesResponseType<ApiResponse<List<PresignedPartUrlDto>>>(StatusCodes.Status200OK)]
@@ -94,7 +75,6 @@ public class FilesController : BaseController
         return Ok(ApiResponse<List<PresignedPartUrlDto>>.Success(result));
     }
 
-    /// <summary>Danh sách part đã upload (dùng để resume khi mất kết nối).</summary>
     [HttpGet("multipart/{fileId:guid}/parts")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Read)]
     [ProducesResponseType<ApiResponse<List<UploadedPartDto>>>(StatusCodes.Status200OK)]
@@ -104,7 +84,6 @@ public class FilesController : BaseController
         return Ok(ApiResponse<List<UploadedPartDto>>.Success(result));
     }
 
-    /// <summary>Bước 3: ghép các part thành file hoàn chỉnh.</summary>
     [HttpPost("multipart/{fileId:guid}/complete")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Upload)]
     [ProducesResponseType<ApiResponse<FileObjectDto>>(StatusCodes.Status200OK)]
@@ -114,7 +93,6 @@ public class FilesController : BaseController
         return Ok(ApiResponse<FileObjectDto>.Success(result));
     }
 
-    /// <summary>Huỷ multipart upload, MinIO sẽ xoá các part đã upload.</summary>
     [HttpDelete("multipart/{fileId:guid}")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Delete)]
     [ProducesResponseType<ApiResponse<bool>>(StatusCodes.Status200OK)]
@@ -128,7 +106,6 @@ public class FilesController : BaseController
 
     #region Query / download / delete
 
-    /// <summary>Tìm kiếm file, lọc theo tên, trạng thái, RefName/RefKey.</summary>
     [HttpGet]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Read)]
     [ProducesResponseType<PagedApiResponse<FileObjectDto>>(StatusCodes.Status200OK)]
@@ -139,7 +116,6 @@ public class FilesController : BaseController
         return Ok(PagedApiResponse<FileObjectDto>.Success(items, total, totalPage));
     }
 
-    /// <summary>Tất cả file (đã hoàn tất) gắn với 1 bản ghi, vd: /api/files/ref/Product/{productId}.</summary>
     [HttpGet("ref/{refName}/{refKey}")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Read)]
     [ProducesResponseType<ApiResponse<List<FileObjectDto>>>(StatusCodes.Status200OK)]
@@ -149,7 +125,6 @@ public class FilesController : BaseController
         return Ok(ApiResponse<List<FileObjectDto>>.Success(result));
     }
 
-    /// <summary>Gắn / đổi liên kết file với đối tượng. Gửi RefName và RefKey null để gỡ liên kết.</summary>
     [HttpPut("{id:guid}/ref")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Update)]
     [ProducesResponseType<ApiResponse<FileObjectDto>>(StatusCodes.Status200OK)]
@@ -168,7 +143,6 @@ public class FilesController : BaseController
         return Ok(ApiResponse<FileObjectDto>.Success(result));
     }
 
-    /// <summary>Stream file từ MinIO qua BE.</summary>
     [HttpGet("{id:guid}/download")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Download)]
     [ProducesResponseType<FileStreamResult>(StatusCodes.Status200OK)]
@@ -179,7 +153,6 @@ public class FilesController : BaseController
         return File(file.Content, file.ContentType, file.FileName);
     }
 
-    /// <summary>Lấy presigned URL để client tải trực tiếp từ MinIO.</summary>
     [HttpGet("{id:guid}/download-url")]
     [RequirePermission(PermissionFunction.Files, PermissionAction.Download)]
     [ProducesResponseType<ApiResponse<PresignedUrlDto>>(StatusCodes.Status200OK)]

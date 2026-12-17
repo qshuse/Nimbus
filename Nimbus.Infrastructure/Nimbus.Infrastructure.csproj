@@ -15,7 +15,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- MinIO tương thích S3 API; AWSSDK.S3 hỗ trợ đầy đủ multipart upload (initiate/part/complete/abort/presign) -->
     <PackageReference Include="AWSSDK.S3" Version="4.1.3.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.0" />

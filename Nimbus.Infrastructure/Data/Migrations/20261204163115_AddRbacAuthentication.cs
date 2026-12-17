@@ -5,10 +5,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Nimbus.Infrastructure.Data.Migrations;
 
-/// <inheritdoc />
 public partial class _20261204163115_AddRbacAuthentication : Migration
 {
-    /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.CreateTable(
@@ -132,7 +130,6 @@ public partial class _20261204163115_AddRbacAuthentication : Migration
             unique: true);
     }
 
-    /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropTable(

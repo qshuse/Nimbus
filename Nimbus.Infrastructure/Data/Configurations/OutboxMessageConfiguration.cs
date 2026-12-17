@@ -20,7 +20,6 @@ public class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessage
         builder.Property(x => x.CreatedBy).HasMaxLength(128);
         builder.Property(x => x.UpdatedBy).HasMaxLength(128);
 
-        // Index cho query lấy message chờ gửi
         builder.HasIndex(x => x.NextAttemptAt)
             .HasFilter("\"ProcessedAt\" IS NULL")
             .HasDatabaseName("IX_outbox_messages_pending");

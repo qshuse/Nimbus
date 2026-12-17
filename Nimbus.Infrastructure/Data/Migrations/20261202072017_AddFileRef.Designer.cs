@@ -15,7 +15,6 @@ namespace Nimbus.Infrastructure.Data.Migrations;
 [Migration("20261202072017_AddFileRef")]
 partial class _20261202072017_AddFileRef
 {
-    /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618

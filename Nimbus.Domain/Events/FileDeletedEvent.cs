@@ -1,6 +1,5 @@
 namespace Nimbus.Domain.Events;
 
-/// <summary>Message gửi qua RabbitMQ khi file bị xóa, để worker gỡ document khỏi LightRAG.</summary>
 public record FileDeletedEvent(
     Guid EventId,
     string EventType,
